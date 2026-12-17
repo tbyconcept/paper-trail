@@ -10,7 +10,7 @@ import { useAuth } from '@/lib/auth-context';
 import { listContacts, type ContactProfile } from '@/lib/contacts';
 
 export default function ContactsScreen() {
-  const { profile, signOut } = useAuth();
+  const { profile } = useAuth();
   const [contacts, setContacts] = useState<ContactProfile[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -52,8 +52,8 @@ export default function ContactsScreen() {
             <Pressable onPress={() => router.push('/contacts/add')} hitSlop={12}>
               <ThemedText type="link">Add</ThemedText>
             </Pressable>
-            <Pressable onPress={() => signOut()} hitSlop={12}>
-              <ThemedText type="link">Sign out</ThemedText>
+            <Pressable onPress={() => router.push('/settings')} hitSlop={12}>
+              <ThemedText type="link">Settings</ThemedText>
             </Pressable>
           </ThemedView>
         </ThemedView>

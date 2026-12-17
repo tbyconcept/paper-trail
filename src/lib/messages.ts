@@ -13,7 +13,6 @@ export type FlightMessage = {
   departed_at: string;
   duration_ms: number;
   landed_at: string | null;
-  distance_miles: number | null;
   status: 'in_flight' | 'landed';
   created_at: string;
 };

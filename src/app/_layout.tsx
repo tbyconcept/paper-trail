@@ -43,11 +43,12 @@ function RootLayoutNav() {
   }
 
   const hasHandle = !!profile?.handle;
+  const hasHomeCity = !!profile?.homeCity;
 
   return (
     <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
       <Stack>
-        <Stack.Protected guard={!!session && hasHandle}>
+        <Stack.Protected guard={!!session && hasHandle && hasHomeCity}>
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen name="compose/[contactId]" options={{ headerShown: false }} />
           <Stack.Screen name="tracking/[messageId]" options={{ headerShown: false }} />
@@ -56,6 +57,8 @@ function RootLayoutNav() {
             options={{ presentation: 'modal', title: 'Add contact' }}
           />
           <Stack.Screen name="paywall" options={{ presentation: 'modal', title: 'Shop' }} />
+          <Stack.Screen name="settings/index" options={{ title: 'Settings' }} />
+          <Stack.Screen name="settings/city" options={{ title: 'Home city' }} />
         </Stack.Protected>
 
         <Stack.Protected guard={!session}>
@@ -65,6 +68,12 @@ function RootLayoutNav() {
 
         <Stack.Protected guard={!!session && !hasHandle}>
           <Stack.Screen name="handle" options={{ headerShown: false }} />
+        </Stack.Protected>
+
+        {/* After the handle: every user needs a home city, including
+            accounts created before location existed. No skip. */}
+        <Stack.Protected guard={!!session && hasHandle && !hasHomeCity}>
+          <Stack.Screen name="home-city" options={{ headerShown: false }} />
         </Stack.Protected>
       </Stack>
     </ThemeProvider>

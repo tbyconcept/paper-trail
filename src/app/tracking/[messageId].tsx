@@ -1,4 +1,4 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -11,11 +11,14 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
 import { useAuth } from '@/lib/auth-context';
-import { flightEndpointLabels } from '@/lib/flight-labels';
+import { flightEndpoints, flightSummary } from '@/lib/flight-labels';
+import { fetchFlightView, formatDistance, type FlightView } from '@/lib/location';
 import { fetchMessage, landMessage, type FlightMessage } from '@/lib/messages';
 import { supabase } from '@/lib/supabase';
 
 type OtherParty = { handle: string | null; displayName: string | null };
+
+const FLIGHT_VIEW_REFRESH_MS = 30_000;
 type TrackingView = 'message' | 'flight';
 
 // Progress is derived purely from the server-chosen departed_at/duration_ms
@@ -69,6 +72,30 @@ export default function TrackingScreen() {
     };
   }, [messageId]);
 
+  // What we may see about the other participant's location, by THEIR
+  // current visibility (get_flight_view). Re-fetched on focus and every
+  // 30 s, so a change of setting reaches an open Tracking screen within
+  // ~30 s -- it applies retroactively to letters already in flight. Until
+  // it loads (or if it fails) the other person is treated as hidden.
+  const [flightView, setFlightView] = useState<FlightView | null>(null);
+  const refreshFlightView = useCallback(() => {
+    let cancelled = false;
+    fetchFlightView(messageId).then(
+      (next) => {
+        if (!cancelled) setFlightView(next);
+      },
+      (err) => console.warn('Could not load flight view', err),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [messageId]);
+  useFocusEffect(refreshFlightView);
+  useEffect(() => {
+    const id = setInterval(refreshFlightView, FLIGHT_VIEW_REFRESH_MS);
+    return () => clearInterval(id);
+  }, [refreshFlightView]);
+
   useEffect(() => {
     if (!message || !profile) return;
     const otherId = message.sender_id === profile.id ? message.recipient_id : message.sender_id;
@@ -94,12 +121,13 @@ export default function TrackingScreen() {
   const departedAtMs = message ? new Date(message.departed_at).getTime() : null;
   const durationMs = message?.duration_ms ?? null;
   const landed = message?.status === 'landed';
-  // Start = sender, end = recipient; whoever is viewing is "You". Names
-  // only -- see the PRIVACY note in src/lib/flight-labels.ts.
-  const { startLabel, endLabel } = flightEndpointLabels(
-    !!message && !!profile && message.sender_id === profile.id,
-    otherParty,
-  );
+  // Start = sender, end = recipient; whoever is viewing is "You". The other
+  // person's marker/place follow their visibility -- see the PRIVACY note
+  // in src/lib/flight-labels.ts.
+  const viewerIsSender = !!message && !!profile && message.sender_id === profile.id;
+  const otherName = otherParty?.displayName ?? otherParty?.handle ?? '…';
+  const { start, end } = flightEndpoints(viewerIsSender, otherParty, flightView);
+  const summary = flightSummary(viewerIsSender, flightView, flightView ? formatDistance(flightView) : null);
   const etaSeconds =
     departedAtMs !== null && durationMs !== null
       ? Math.max(0, Math.ceil((durationMs - (now - departedAtMs)) / 1000))
@@ -198,8 +226,9 @@ export default function TrackingScreen() {
       <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right', 'bottom']}>
         <ThemedView style={styles.header}>
           <ThemedText type="smallBold">
-            {landed ? 'Delivered to' : 'In flight to'}{' '}
-            {otherParty?.displayName ?? otherParty?.handle ?? '…'}
+            {viewerIsSender
+              ? `${landed ? 'Delivered to' : 'In flight to'} ${otherName}`
+              : `${landed ? 'Delivered from' : 'In flight from'} ${otherName}`}
           </ThemedText>
           <Pressable onPress={() => router.replace('/')} hitSlop={12}>
             <ThemedText type="link">Done</ThemedText>
@@ -225,8 +254,8 @@ export default function TrackingScreen() {
                 departedAtMs={departedAtMs}
                 durationMs={durationMs}
                 landed={landed}
-                startLabel={startLabel}
-                endLabel={endLabel}
+                start={start}
+                end={end}
                 onEvent={onFlightEvent}
               />
               <FlightLegend />
@@ -234,7 +263,9 @@ export default function TrackingScreen() {
           ) : null}
         </ThemedView>
 
-        <ThemedText type="default">{landed ? 'Landed' : `ETA ${etaSeconds}s`}</ThemedText>
+        <ThemedText type="default">
+          {[summary, landed ? 'Landed' : `ETA ${etaSeconds}s`].filter(Boolean).join(' · ')}
+        </ThemedText>
 
         <ThemedView style={styles.log}>
           <ThemedText type="smallBold">Flight log</ThemedText>

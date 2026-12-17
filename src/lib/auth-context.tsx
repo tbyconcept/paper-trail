@@ -1,12 +1,17 @@
 import type { Session } from '@supabase/supabase-js';
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 
+import { fetchOwnHomeCity, type HomeCity, type LocationVisibility } from '@/lib/location';
 import { supabase } from '@/lib/supabase';
 
 export type Profile = {
   id: string;
   handle: string | null;
   display_name: string | null;
+  location_visibility: LocationVisibility;
+  // The signed-in user's own home city (readable only by them). Null until
+  // they pick one -- the root layout routes them to the city screen.
+  homeCity: HomeCity | null;
 };
 
 type AuthContextValue = {
@@ -26,16 +31,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   async function loadProfile(userId: string) {
-    const { data, error } = await supabase
-      .from('users')
-      .select('id, handle, display_name')
-      .eq('id', userId)
-      .maybeSingle();
-    if (error) {
-      console.warn('Failed to load profile', error);
+    const [userResult, homeCityResult] = await Promise.allSettled([
+      supabase
+        .from('users')
+        .select('id, handle, display_name, location_visibility')
+        .eq('id', userId)
+        .maybeSingle(),
+      fetchOwnHomeCity(userId),
+    ]);
+    if (userResult.status === 'rejected' || userResult.value.error) {
+      console.warn(
+        'Failed to load profile',
+        userResult.status === 'rejected' ? userResult.reason : userResult.value.error,
+      );
       return;
     }
-    setProfile(data);
+    if (homeCityResult.status === 'rejected') {
+      console.warn('Failed to load home city', homeCityResult.reason);
+    }
+    const row = userResult.value.data;
+    setProfile(
+      row
+        ? {
+            ...row,
+            homeCity: homeCityResult.status === 'fulfilled' ? homeCityResult.value : null,
+          }
+        : null,
+    );
   }
 
   useEffect(() => {

@@ -43,20 +43,42 @@ export type FlightCanvasProps = {
   departedAtMs: number;
   durationMs: number;
   landed: boolean;
-  // Text shown at the route's start (sender) and end (recipient) markers --
-  // "You" or a display name, from flightEndpointLabels() in
-  // src/lib/flight-labels.ts. Plain strings on purpose: see PRIVACY below.
-  startLabel: string;
-  endLabel: string;
+  // What to show at the route's start (sender) and end (recipient), from
+  // flightEndpoints() in src/lib/flight-labels.ts. null = that person's
+  // location is hidden from the viewer: no marker and no label at that end,
+  // and the dotted route fades out there. Plain strings only: see PRIVACY.
+  start: FlightEndpoint | null;
+  end: FlightEndpoint | null;
   onEvent?: (event: FlightEvent) => void;
+};
+
+export type FlightEndpoint = {
+  // "You" or a display name.
+  label: string;
+  // A place name, only when that person's visibility allows it (decided
+  // server-side by get_flight_view). Never coordinates.
+  place?: string | null;
 };
 
 // PRIVACY: the route is a fixed decorative arc scaled to the card, the same
 // for every message. Its endpoints must never be derived from anyone's
-// location, distance or heading -- recipient location is hidden by default
-// (heading + ETA only), and the start/end markers are labels, not places.
-// Heading/ETA belong in text outside the canvas; any future heading
-// indicator must be its own element and must not move the end marker.
+// location, distance or heading: the markers are labels, not places, and
+// a place *name* appears only when that person's location_visibility
+// allows it. Heading/distance/ETA belong in text outside the canvas; any
+// future heading indicator must be its own element and must not move the
+// end marker.
+
+// Dotted route: where it runs solid, and the fading tail drawn at an end
+// whose marker is hidden (so the route doesn't point at a spot).
+const ROUTE_GUIDE_OPACITY = 0.5;
+const HIDDEN_END_FADE: { from: number; to: number; opacity: number }[] = [
+  { from: 0.88, to: 0.92, opacity: 0.3 },
+  { from: 0.92, to: 0.96, opacity: 0.15 },
+];
+const HIDDEN_START_FADE: { from: number; to: number; opacity: number }[] = [
+  { from: 0.04, to: 0.08, opacity: 0.15 },
+  { from: 0.08, to: 0.12, opacity: 0.3 },
+];
 
 // Zone markers (tree, bird dot, wind dot, updraft chevron) get a constant,
 // full-opacity ink outline (7.97:1 on the card's paperDark) so they stay
@@ -177,8 +199,8 @@ export default function FlightCanvasImpl({
   departedAtMs,
   durationMs,
   landed,
-  startLabel,
-  endLabel,
+  start,
+  end,
   onEvent,
 }: FlightCanvasProps) {
   // Canvas's onLayout isn't supported on Fabric (see Canvas.tsx's own
@@ -369,10 +391,24 @@ export default function FlightCanvasImpl({
       <Canvas ref={canvasRef} style={styles.canvas}>
         {geometry ? (
           <Group>
-            {/* Dotted guide for the full route */}
-            <Path path={geometry.path} style="stroke" strokeWidth={1.5} color={PaperColors.pencil} opacity={0.5}>
-              <DashPathEffect intervals={[1, 6]} />
-            </Path>
+            {/* Dotted guide for the route, fading out at any hidden end */}
+            {[
+              ...(start ? [] : HIDDEN_START_FADE),
+              { from: start ? 0 : 0.12, to: end ? 1 : 0.88, opacity: ROUTE_GUIDE_OPACITY },
+              ...(end ? [] : HIDDEN_END_FADE),
+            ].map((segment) => (
+              <Path
+                key={`${segment.from}-${segment.to}`}
+                path={geometry.path}
+                style="stroke"
+                strokeWidth={1.5}
+                color={PaperColors.pencil}
+                opacity={segment.opacity}
+                start={segment.from}
+                end={segment.to}>
+                <DashPathEffect intervals={[1, 6]} />
+              </Path>
+            ))}
 
             {/* Solid trail flown so far */}
             <Path
@@ -432,24 +468,31 @@ export default function FlightCanvasImpl({
               opacity={thermalMarkerOpacity}
             />
 
-            {/* Route endpoints: sender (hollow ring) and recipient (postmark) */}
-            <Circle
-              cx={geometry.start.x}
-              cy={geometry.start.y}
-              r={5}
-              style="stroke"
-              strokeWidth={2}
-              color={PaperColors.ink}
-            />
-            <Circle cx={geometry.end.x} cy={geometry.end.y} r={4.5} color={PaperColors.ink} />
-            <Circle
-              cx={geometry.end.x}
-              cy={geometry.end.y}
-              r={8}
-              style="stroke"
-              strokeWidth={1.5}
-              color={PaperColors.ink}
-            />
+            {/* Route endpoints: sender (hollow ring) and recipient (postmark),
+                each only if that person's location isn't hidden from the viewer */}
+            {start ? (
+              <Circle
+                cx={geometry.start.x}
+                cy={geometry.start.y}
+                r={5}
+                style="stroke"
+                strokeWidth={2}
+                color={PaperColors.ink}
+              />
+            ) : null}
+            {end ? (
+              <Group>
+                <Circle cx={geometry.end.x} cy={geometry.end.y} r={4.5} color={PaperColors.ink} />
+                <Circle
+                  cx={geometry.end.x}
+                  cy={geometry.end.y}
+                  r={8}
+                  style="stroke"
+                  strokeWidth={1.5}
+                  color={PaperColors.ink}
+                />
+              </Group>
+            ) : null}
 
             <Group transform={birdTransform} opacity={birdOpacity}>
               <Path path={shapes.bird} style="stroke" strokeWidth={1.5} color={PaperColors.ink} />
@@ -468,44 +511,64 @@ export default function FlightCanvasImpl({
           </Group>
         ) : null}
       </Canvas>
-      {geometry ? (
-        <>
-          <ThemedText
-            type="smallBold"
-            numberOfLines={1}
-            accessibilityLabel={`From ${startLabel}`}
-            style={[
-              styles.endpointLabel,
-              {
-                left: Math.max(0, geometry.start.x - 6),
-                top: geometry.start.y + LABEL_GAP,
-                maxWidth: size.width * 0.45,
-              },
-            ]}>
-            {startLabel}
-          </ThemedText>
-          <ThemedText
-            type="smallBold"
-            numberOfLines={1}
-            accessibilityLabel={`To ${endLabel}`}
-            style={[
-              styles.endpointLabel,
-              styles.endLabel,
-              {
-                right: Math.max(0, size.width - geometry.end.x - 8),
-                top: geometry.end.y + LABEL_GAP + 4,
-                maxWidth: size.width * 0.45,
-              },
-            ]}>
-            {endLabel}
-          </ThemedText>
-        </>
+      {geometry && start ? (
+        <EndpointLabel
+          endpoint={start}
+          prefix="From"
+          align="left"
+          style={{
+            left: Math.max(0, geometry.start.x - 6),
+            top: geometry.start.y + LABEL_GAP,
+            maxWidth: size.width * 0.45,
+          }}
+        />
+      ) : null}
+      {geometry && end ? (
+        <EndpointLabel
+          endpoint={end}
+          prefix="To"
+          align="right"
+          style={{
+            right: Math.max(0, size.width - geometry.end.x - 8),
+            top: geometry.end.y + LABEL_GAP + 4,
+            maxWidth: size.width * 0.45,
+          }}
+        />
       ) : null}
     </View>
   );
 }
 
 const LABEL_GAP = 8;
+
+function EndpointLabel({
+  endpoint,
+  prefix,
+  align,
+  style,
+}: {
+  endpoint: FlightEndpoint;
+  prefix: 'From' | 'To';
+  align: 'left' | 'right';
+  style: { left?: number; right?: number; top: number; maxWidth: number };
+}) {
+  const textAlign = align === 'right' ? styles.endLabel : null;
+  return (
+    <View
+      accessible
+      accessibilityLabel={`${prefix} ${endpoint.label}${endpoint.place ? `, ${endpoint.place}` : ''}`}
+      style={[styles.endpointLabel, align === 'right' && styles.endLabelBox, style]}>
+      <ThemedText type="smallBold" numberOfLines={1} style={textAlign}>
+        {endpoint.label}
+      </ThemedText>
+      {endpoint.place ? (
+        <ThemedText type="small" numberOfLines={2} style={[styles.placeLine, textAlign]}>
+          {endpoint.place}
+        </ThemedText>
+      ) : null}
+    </View>
+  );
+}
 
 function TreeMarker({
   point,
@@ -591,5 +654,12 @@ const styles = StyleSheet.create({
   },
   endLabel: {
     textAlign: 'right',
+  },
+  endLabelBox: {
+    alignItems: 'flex-end',
+  },
+  placeLine: {
+    fontSize: 12,
+    lineHeight: 16,
   },
 });
