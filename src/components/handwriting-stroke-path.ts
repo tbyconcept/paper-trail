@@ -54,9 +54,9 @@ export function buildStrokePath(points: CapturedPoint[]): SkPath | null {
 
   if (points.length === 1) {
     const [p] = points;
-    const path = Skia.Path.Make();
-    path.addCircle(p.x, p.y, strokeWidthForPoint(p) / 2);
-    return path;
+    return Skia.PathBuilder.Make()
+      .addCircle(p.x, p.y, strokeWidthForPoint(p) / 2)
+      .build();
   }
 
   const left: { x: number; y: number }[] = [];
@@ -79,10 +79,11 @@ export function buildStrokePath(points: CapturedPoint[]): SkPath | null {
     right.push({ x: point.x - nx * halfWidth, y: point.y - ny * halfWidth });
   }
 
-  const path = Skia.Path.Make();
-  path.moveTo(left[0].x, left[0].y);
-  for (let i = 1; i < left.length; i++) path.lineTo(left[i].x, left[i].y);
-  for (let i = right.length - 1; i >= 0; i--) path.lineTo(right[i].x, right[i].y);
-  path.close();
-  return path;
+  // Skia 2.14+: SkPath is immutable; mutate a PathBuilder, then build().
+  const builder = Skia.PathBuilder.Make();
+  builder.moveTo(left[0].x, left[0].y);
+  for (let i = 1; i < left.length; i++) builder.lineTo(left[i].x, left[i].y);
+  for (let i = right.length - 1; i >= 0; i--) builder.lineTo(right[i].x, right[i].y);
+  builder.close();
+  return builder.build();
 }

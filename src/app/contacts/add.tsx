@@ -79,7 +79,7 @@ export default function AddContactScreen() {
               <ThemedText type="small" themeColor="textSecondary">
                 No one found for “{query.trim()}”.
               </ThemedText>
-            ) : null
+            ) : undefined
           }
           renderItem={({ item }) => (
             <ThemedView type="backgroundElement" style={styles.row}>

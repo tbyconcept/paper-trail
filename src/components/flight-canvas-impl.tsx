@@ -54,34 +54,34 @@ const PLANE_SIZE = 15;
 // import() issued after LoadSkiaWeb() resolves -- see flight-canvas.web.tsx.
 // Importing it statically on web would freeze `Skia` to an unusable object.
 function buildPlanePath(): SkPath {
-  const p = Skia.Path.Make();
+  const p = Skia.PathBuilder.Make();
   p.moveTo(PLANE_SIZE, 0);
   p.lineTo(-PLANE_SIZE * 0.6, -PLANE_SIZE * 0.55);
   p.lineTo(-PLANE_SIZE * 0.3, 0);
   p.lineTo(-PLANE_SIZE * 0.6, PLANE_SIZE * 0.55);
   p.close();
-  return p;
+  return p.build();
 }
 
 function buildSpeedLinesPath(): SkPath {
-  const p = Skia.Path.Make();
+  const p = Skia.PathBuilder.Make();
   p.moveTo(-18, -5);
   p.lineTo(-32, -5);
   p.moveTo(-18, 5);
   p.lineTo(-32, 5);
-  return p;
+  return p.build();
 }
 
 function buildBirdPath(): SkPath {
-  const p = Skia.Path.Make();
+  const p = Skia.PathBuilder.Make();
   p.moveTo(-8, 2);
   p.quadTo(-4, -6, 0, 1);
   p.quadTo(4, -6, 8, 2);
-  return p;
+  return p.build();
 }
 
 function buildTreePath(): SkPath {
-  const p = Skia.Path.Make();
+  const p = Skia.PathBuilder.Make();
   p.moveTo(0, -20);
   p.lineTo(9, -4);
   p.lineTo(4, -4);
@@ -90,7 +90,7 @@ function buildTreePath(): SkPath {
   p.lineTo(-4, -4);
   p.lineTo(-9, -4);
   p.close();
-  return p;
+  return p.build();
 }
 
 type Geometry = {
@@ -112,9 +112,10 @@ function buildGeometry(width: number, height: number): Geometry | null {
   const cp2X = width * 0.64;
   const cp2Y = height * 0.05;
 
-  const path = Skia.Path.Make();
-  path.moveTo(originX, originY);
-  path.cubicTo(cp1X, cp1Y, cp2X, cp2Y, destX, destY);
+  const path = Skia.PathBuilder.Make()
+    .moveTo(originX, originY)
+    .cubicTo(cp1X, cp1Y, cp2X, cp2Y, destX, destY)
+    .build();
 
   const iter = Skia.ContourMeasureIter(path, false, 1);
   const contour = iter.next();
