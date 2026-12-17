@@ -12,7 +12,12 @@ import { ZONES, type FlightEventType } from './flight-zones';
 // listed -- their own labels ("You" / a name) already say what they are.
 
 const ZONE_SYMBOLS: Record<FlightEventType, () => JSX.Element> = {
-  tree: () => <View style={styles.tree} />,
+  tree: () => (
+    <View style={styles.treeBox}>
+      <View style={styles.treeOutline} />
+      <View style={styles.treeFill} />
+    </View>
+  ),
   bird: () => <View style={[styles.dot, { backgroundColor: PaperColors.ink }]} />,
   wind: () => <View style={[styles.dot, styles.outlined, { backgroundColor: PaperColors.sky }]} />,
   rain: () => <View style={[styles.bar, styles.rainBar]} />,
@@ -110,13 +115,35 @@ const styles = StyleSheet.create({
     borderRadius: 1,
     backgroundColor: PaperColors.pencil,
   },
-  // Triangle via borders, in the tree's pencil color.
-  tree: {
+  // Tree: an ink triangle with a smaller pencil triangle inset ~1px inside
+  // it (both via borders), matching the canvas tree's ink outline.
+  treeBox: {
+    width: 12,
+    height: 13,
+  },
+  treeOutline: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
     width: 0,
     height: 0,
-    borderLeftWidth: 5,
-    borderRightWidth: 5,
-    borderBottomWidth: 11,
+    borderLeftWidth: 6,
+    borderRightWidth: 6,
+    borderBottomWidth: 13,
+    borderLeftColor: 'transparent',
+    borderRightColor: 'transparent',
+    borderBottomColor: PaperColors.ink,
+  },
+  // Whole-pixel sizes: fractional border widths render lopsided on web.
+  treeFill: {
+    position: 'absolute',
+    left: 2,
+    top: 3,
+    width: 0,
+    height: 0,
+    borderLeftWidth: 4,
+    borderRightWidth: 4,
+    borderBottomWidth: 9,
     borderLeftColor: 'transparent',
     borderRightColor: 'transparent',
     borderBottomColor: PaperColors.pencil,

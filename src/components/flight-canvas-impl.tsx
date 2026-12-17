@@ -58,9 +58,10 @@ export type FlightCanvasProps = {
 // Heading/ETA belong in text outside the canvas; any future heading
 // indicator must be its own element and must not move the end marker.
 
-// Wind dot and tree get a constant, full-opacity ink outline (7.97:1 on the
-// card's paperDark) so they stay visible at 3:1+ while their fill fades to
-// show progress -- sky (1.77:1) and pencil (2.11:1) alone fall short.
+// Zone markers (tree, bird dot, wind dot, updraft chevron) get a constant,
+// full-opacity ink outline (7.97:1 on the card's paperDark) so they stay
+// visible at 3:1+ while their fill fades to show progress -- sky (1.77:1),
+// pencil (2.11:1), and any fill dimmed to 30% fall short on their own.
 const MARKER_OUTLINE_WIDTH = 1;
 
 const PLANE_SIZE = 15;
@@ -403,6 +404,14 @@ export default function FlightCanvasImpl({
               opacity={birdMarkerOpacity}
             />
             <Circle
+              cx={geometry.markers.bird.x}
+              cy={geometry.markers.bird.y}
+              r={4}
+              style="stroke"
+              strokeWidth={MARKER_OUTLINE_WIDTH}
+              color={PaperColors.ink}
+            />
+            <Circle
               cx={geometry.markers.wind.x}
               cy={geometry.markers.wind.y}
               r={4}
@@ -533,19 +542,42 @@ function ChevronMarker({
   opacity: DerivedValue<number>;
 }) {
   const transform = useMemo(() => [{ translateX: point.x }, { translateY: point.y }], [point.x, point.y]);
+  // Outline: a wider ink stroke at full opacity, then the middle knocked
+  // back out in the card color (paperDark), then the ochre stroke on top,
+  // which fades with progress. Leaves a 1px ink edge either side, and the
+  // faded ochre reads against the card rather than against the ink.
   return (
-    <Group transform={transform} opacity={opacity}>
+    <Group transform={transform}>
+      <Path
+        path={chevronPath}
+        color={PaperColors.ink}
+        style="stroke"
+        strokeWidth={CHEVRON_WIDTH + MARKER_OUTLINE_WIDTH * 2}
+        strokeCap="round"
+        strokeJoin="round"
+      />
+      <Path
+        path={chevronPath}
+        color={PaperColors.paperDark}
+        style="stroke"
+        strokeWidth={CHEVRON_WIDTH}
+        strokeCap="round"
+        strokeJoin="round"
+      />
       <Path
         path={chevronPath}
         color={PaperColors.updraft}
         style="stroke"
-        strokeWidth={2.5}
+        strokeWidth={CHEVRON_WIDTH}
         strokeCap="round"
         strokeJoin="round"
+        opacity={opacity}
       />
     </Group>
   );
 }
+
+const CHEVRON_WIDTH = 2.5;
 
 const styles = StyleSheet.create({
   root: {
