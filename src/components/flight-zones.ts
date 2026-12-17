@@ -26,10 +26,32 @@ export const WIND_RANGE: [number, number] = [0.34, 0.5];
 export const RAIN_RANGE: [number, number] = [0.6, 0.8];
 export const THERMAL_RANGE: [number, number] = [0.86, 0.95];
 
-export const ZONES: { type: FlightEventType; range: [number, number]; label: string }[] = [
-  { type: 'tree', range: TREE_RANGE, label: 'Grazed a tree line on the way up' },
-  { type: 'bird', range: BIRD_RANGE, label: 'Startled a flock of birds' },
-  { type: 'wind', range: WIND_RANGE, label: 'Caught in a crosswind, correcting course' },
-  { type: 'rain', range: RAIN_RANGE, label: 'Flying through rain — ink is starting to smear' },
-  { type: 'thermal', range: THERMAL_RANGE, label: 'Caught a warm updraft, picking up speed' },
+// `label` is the flight-log line; `legendLabel` is the short name the flight
+// card's legend (flight-legend.tsx) shows next to the zone's marker.
+export const ZONES: {
+  type: FlightEventType;
+  range: [number, number];
+  label: string;
+  legendLabel: string;
+}[] = [
+  { type: 'tree', range: TREE_RANGE, label: 'Grazed a tree line on the way up', legendLabel: 'Trees' },
+  { type: 'bird', range: BIRD_RANGE, label: 'Startled a flock of birds', legendLabel: 'Birds' },
+  {
+    type: 'wind',
+    range: WIND_RANGE,
+    label: 'Caught in a crosswind, correcting course',
+    legendLabel: 'Crosswind',
+  },
+  {
+    type: 'rain',
+    range: RAIN_RANGE,
+    label: 'Flying through rain — ink is starting to smear',
+    legendLabel: 'Rain',
+  },
+  {
+    type: 'thermal',
+    range: THERMAL_RANGE,
+    label: 'Caught a warm updraft, picking up speed',
+    legendLabel: 'Updraft',
+  },
 ];

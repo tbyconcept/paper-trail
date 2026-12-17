@@ -15,6 +15,9 @@ export const PaperColors = {
   sky: '#7FA6C4',
   rain: '#56707D',
   pencil: '#9C9280',
+  // Thermal (warm updraft) marker. Kept distinct from postalRed, which on the
+  // flight card means only "flown so far". 3.88:1 against paperDark.
+  updraft: '#8C5E12',
 } as const;
 
 export const Colors = {

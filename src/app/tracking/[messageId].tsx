@@ -4,12 +4,14 @@ import { Pressable, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { FlightCanvas } from '@/components/flight-canvas';
+import { FlightLegend } from '@/components/flight-legend';
 import { ZONES, type FlightEvent } from '@/components/flight-zones';
 import { MessageContent } from '@/components/message-content';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
 import { useAuth } from '@/lib/auth-context';
+import { flightEndpointLabels } from '@/lib/flight-labels';
 import { fetchMessage, landMessage, type FlightMessage } from '@/lib/messages';
 import { supabase } from '@/lib/supabase';
 
@@ -92,6 +94,12 @@ export default function TrackingScreen() {
   const departedAtMs = message ? new Date(message.departed_at).getTime() : null;
   const durationMs = message?.duration_ms ?? null;
   const landed = message?.status === 'landed';
+  // Start = sender, end = recipient; whoever is viewing is "You". Names
+  // only -- see the PRIVACY note in src/lib/flight-labels.ts.
+  const { startLabel, endLabel } = flightEndpointLabels(
+    !!message && !!profile && message.sender_id === profile.id,
+    otherParty,
+  );
   const etaSeconds =
     departedAtMs !== null && durationMs !== null
       ? Math.max(0, Math.ceil((durationMs - (now - departedAtMs)) / 1000))
@@ -212,12 +220,17 @@ export default function TrackingScreen() {
             // the toggle above as the way back to the flight side.
             <MessageContent message={message} />
           ) : departedAtMs !== null && durationMs !== null ? (
-            <FlightCanvas
-              departedAtMs={departedAtMs}
-              durationMs={durationMs}
-              landed={landed}
-              onEvent={onFlightEvent}
-            />
+            <>
+              <FlightCanvas
+                departedAtMs={departedAtMs}
+                durationMs={durationMs}
+                landed={landed}
+                startLabel={startLabel}
+                endLabel={endLabel}
+                onEvent={onFlightEvent}
+              />
+              <FlightLegend />
+            </>
           ) : null}
         </ThemedView>
 

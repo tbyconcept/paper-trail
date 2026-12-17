@@ -10,7 +10,7 @@ import {
   type SkPath,
 } from '@shopify/react-native-skia';
 import { useCallback, useEffect, useMemo } from 'react';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import {
   type DerivedValue,
   type FrameInfo,
@@ -20,6 +20,7 @@ import {
   useSharedValue,
 } from 'react-native-reanimated';
 
+import { ThemedText } from '@/components/themed-text';
 import { PaperColors } from '@/constants/theme';
 
 import {
@@ -42,8 +43,25 @@ export type FlightCanvasProps = {
   departedAtMs: number;
   durationMs: number;
   landed: boolean;
+  // Text shown at the route's start (sender) and end (recipient) markers --
+  // "You" or a display name, from flightEndpointLabels() in
+  // src/lib/flight-labels.ts. Plain strings on purpose: see PRIVACY below.
+  startLabel: string;
+  endLabel: string;
   onEvent?: (event: FlightEvent) => void;
 };
+
+// PRIVACY: the route is a fixed decorative arc scaled to the card, the same
+// for every message. Its endpoints must never be derived from anyone's
+// location, distance or heading -- recipient location is hidden by default
+// (heading + ETA only), and the start/end markers are labels, not places.
+// Heading/ETA belong in text outside the canvas; any future heading
+// indicator must be its own element and must not move the end marker.
+
+// Wind dot and tree get a constant, full-opacity ink outline (7.97:1 on the
+// card's paperDark) so they stay visible at 3:1+ while their fill fades to
+// show progress -- sky (1.77:1) and pencil (2.11:1) alone fall short.
+const MARKER_OUTLINE_WIDTH = 1;
 
 const PLANE_SIZE = 15;
 
@@ -80,6 +98,16 @@ function buildBirdPath(): SkPath {
   return p.build();
 }
 
+// Upward chevron for the thermal (warm updraft) marker: a shape as well as
+// a color, so it never reads as the red flown-so-far trail.
+function buildChevronPath(): SkPath {
+  const p = Skia.PathBuilder.Make();
+  p.moveTo(-5, 3);
+  p.lineTo(0, -3);
+  p.lineTo(5, 3);
+  return p.build();
+}
+
 function buildTreePath(): SkPath {
   const p = Skia.PathBuilder.Make();
   p.moveTo(0, -20);
@@ -93,11 +121,15 @@ function buildTreePath(): SkPath {
   return p.build();
 }
 
+type Point = { x: number; y: number };
+
 type Geometry = {
   path: SkPath;
   length: number;
   contour: SkContourMeasure;
-  markers: Record<FlightEventType, { x: number; y: number }>;
+  start: Point;
+  end: Point;
+  markers: Record<FlightEventType, Point>;
 };
 
 function buildGeometry(width: number, height: number): Geometry | null {
@@ -130,13 +162,22 @@ function buildGeometry(width: number, height: number): Geometry | null {
     }),
   ) as Record<FlightEventType, { x: number; y: number }>;
 
-  return { path, length, contour, markers };
+  return {
+    path,
+    length,
+    contour,
+    start: { x: originX, y: originY },
+    end: { x: destX, y: destY },
+    markers,
+  };
 }
 
 export default function FlightCanvasImpl({
   departedAtMs,
   durationMs,
   landed,
+  startLabel,
+  endLabel,
   onEvent,
 }: FlightCanvasProps) {
   // Canvas's onLayout isn't supported on Fabric (see Canvas.tsx's own
@@ -153,6 +194,7 @@ export default function FlightCanvasImpl({
       speedLines: buildSpeedLinesPath(),
       bird: buildBirdPath(),
       tree: buildTreePath(),
+      chevron: buildChevronPath(),
     }),
     [],
   );
@@ -317,102 +359,205 @@ export default function FlightCanvasImpl({
   const windMarkerOpacity = useDerivedValue(() =>
     progress.value >= WIND_RANGE[0] ? (progress.value >= WIND_RANGE[1] ? 0.7 : 1) : 0.3,
   );
-  const thermalMarkerOpacity = useDerivedValue(() =>
+  const thermalMarkerOpacity = useDerivedValue<number>(() =>
     progress.value >= THERMAL_RANGE[1] ? 0.7 : progress.value >= THERMAL_RANGE[0] ? 1 : 0.3,
   );
 
   return (
-    <Canvas ref={canvasRef} style={styles.canvas}>
-      {geometry ? (
-        <Group>
-          {/* Dotted guide for the full route */}
-          <Path path={geometry.path} style="stroke" strokeWidth={1.5} color={PaperColors.pencil} opacity={0.5}>
-            <DashPathEffect intervals={[1, 6]} />
-          </Path>
+    <View style={styles.root}>
+      <Canvas ref={canvasRef} style={styles.canvas}>
+        {geometry ? (
+          <Group>
+            {/* Dotted guide for the full route */}
+            <Path path={geometry.path} style="stroke" strokeWidth={1.5} color={PaperColors.pencil} opacity={0.5}>
+              <DashPathEffect intervals={[1, 6]} />
+            </Path>
 
-          {/* Solid trail flown so far */}
-          <Path
-            path={geometry.path}
-            style="stroke"
-            strokeWidth={2.5}
-            color={PaperColors.postalRed}
-            start={0}
-            end={progress}
-          />
-
-          {/* Rain-smeared segment of the trail, accumulates and stays */}
-          <Path
-            path={geometry.path}
-            style="stroke"
-            strokeWidth={5}
-            color={PaperColors.rain}
-            opacity={smear}
-            start={RAIN_RANGE[0]}
-            end={rainOverlayEnd}
-          />
-
-          <TreeMarker point={geometry.markers.tree} treePath={shapes.tree} opacity={treeMarkerOpacity} />
-          <Circle
-            cx={geometry.markers.bird.x}
-            cy={geometry.markers.bird.y}
-            r={4}
-            color={PaperColors.ink}
-            opacity={birdMarkerOpacity}
-          />
-          <Circle
-            cx={geometry.markers.wind.x}
-            cy={geometry.markers.wind.y}
-            r={4}
-            color={PaperColors.sky}
-            opacity={windMarkerOpacity}
-          />
-          <Circle
-            cx={geometry.markers.thermal.x}
-            cy={geometry.markers.thermal.y}
-            r={4}
-            color={PaperColors.postalRed}
-            opacity={thermalMarkerOpacity}
-          />
-
-          <Group transform={birdTransform} opacity={birdOpacity}>
-            <Path path={shapes.bird} style="stroke" strokeWidth={1.5} color={PaperColors.ink} />
-          </Group>
-
-          <Group transform={planeTransform}>
+            {/* Solid trail flown so far */}
             <Path
-              path={shapes.speedLines}
+              path={geometry.path}
+              style="stroke"
+              strokeWidth={2.5}
+              color={PaperColors.postalRed}
+              start={0}
+              end={progress}
+            />
+
+            {/* Rain-smeared segment of the trail, accumulates and stays */}
+            <Path
+              path={geometry.path}
+              style="stroke"
+              strokeWidth={5}
+              color={PaperColors.rain}
+              opacity={smear}
+              start={RAIN_RANGE[0]}
+              end={rainOverlayEnd}
+            />
+
+            <TreeMarker point={geometry.markers.tree} treePath={shapes.tree} opacity={treeMarkerOpacity} />
+            <Circle
+              cx={geometry.markers.bird.x}
+              cy={geometry.markers.bird.y}
+              r={4}
+              color={PaperColors.ink}
+              opacity={birdMarkerOpacity}
+            />
+            <Circle
+              cx={geometry.markers.wind.x}
+              cy={geometry.markers.wind.y}
+              r={4}
+              color={PaperColors.sky}
+              opacity={windMarkerOpacity}
+            />
+            <Circle
+              cx={geometry.markers.wind.x}
+              cy={geometry.markers.wind.y}
+              r={4}
+              style="stroke"
+              strokeWidth={MARKER_OUTLINE_WIDTH}
+              color={PaperColors.ink}
+            />
+            <ChevronMarker
+              point={geometry.markers.thermal}
+              chevronPath={shapes.chevron}
+              opacity={thermalMarkerOpacity}
+            />
+
+            {/* Route endpoints: sender (hollow ring) and recipient (postmark) */}
+            <Circle
+              cx={geometry.start.x}
+              cy={geometry.start.y}
+              r={5}
               style="stroke"
               strokeWidth={2}
-              color={PaperColors.sky}
-              opacity={speedLinesOpacity}
+              color={PaperColors.ink}
             />
-            <Path path={shapes.plane} color={PaperColors.ink} style="fill" />
+            <Circle cx={geometry.end.x} cy={geometry.end.y} r={4.5} color={PaperColors.ink} />
+            <Circle
+              cx={geometry.end.x}
+              cy={geometry.end.y}
+              r={8}
+              style="stroke"
+              strokeWidth={1.5}
+              color={PaperColors.ink}
+            />
+
+            <Group transform={birdTransform} opacity={birdOpacity}>
+              <Path path={shapes.bird} style="stroke" strokeWidth={1.5} color={PaperColors.ink} />
+            </Group>
+
+            <Group transform={planeTransform}>
+              <Path
+                path={shapes.speedLines}
+                style="stroke"
+                strokeWidth={2}
+                color={PaperColors.sky}
+                opacity={speedLinesOpacity}
+              />
+              <Path path={shapes.plane} color={PaperColors.ink} style="fill" />
+            </Group>
           </Group>
-        </Group>
+        ) : null}
+      </Canvas>
+      {geometry ? (
+        <>
+          <ThemedText
+            type="smallBold"
+            numberOfLines={1}
+            accessibilityLabel={`From ${startLabel}`}
+            style={[
+              styles.endpointLabel,
+              {
+                left: Math.max(0, geometry.start.x - 6),
+                top: geometry.start.y + LABEL_GAP,
+                maxWidth: size.width * 0.45,
+              },
+            ]}>
+            {startLabel}
+          </ThemedText>
+          <ThemedText
+            type="smallBold"
+            numberOfLines={1}
+            accessibilityLabel={`To ${endLabel}`}
+            style={[
+              styles.endpointLabel,
+              styles.endLabel,
+              {
+                right: Math.max(0, size.width - geometry.end.x - 8),
+                top: geometry.end.y + LABEL_GAP + 4,
+                maxWidth: size.width * 0.45,
+              },
+            ]}>
+            {endLabel}
+          </ThemedText>
+        </>
       ) : null}
-    </Canvas>
+    </View>
   );
 }
+
+const LABEL_GAP = 8;
 
 function TreeMarker({
   point,
   treePath,
   opacity,
 }: {
-  point: { x: number; y: number };
+  point: Point;
   treePath: SkPath;
+  opacity: DerivedValue<number>;
+}) {
+  const transform = useMemo(() => [{ translateX: point.x }, { translateY: point.y }], [point.x, point.y]);
+  // Fill fades with progress; the ink outline stays at full opacity (3:1+).
+  return (
+    <Group transform={transform}>
+      <Path path={treePath} color={PaperColors.pencil} style="fill" opacity={opacity} />
+      <Path
+        path={treePath}
+        color={PaperColors.ink}
+        style="stroke"
+        strokeWidth={MARKER_OUTLINE_WIDTH}
+        strokeJoin="round"
+      />
+    </Group>
+  );
+}
+
+function ChevronMarker({
+  point,
+  chevronPath,
+  opacity,
+}: {
+  point: Point;
+  chevronPath: SkPath;
   opacity: DerivedValue<number>;
 }) {
   const transform = useMemo(() => [{ translateX: point.x }, { translateY: point.y }], [point.x, point.y]);
   return (
     <Group transform={transform} opacity={opacity}>
-      <Path path={treePath} color={PaperColors.pencil} style="fill" />
+      <Path
+        path={chevronPath}
+        color={PaperColors.updraft}
+        style="stroke"
+        strokeWidth={2.5}
+        strokeCap="round"
+        strokeJoin="round"
+      />
     </Group>
   );
 }
 
 const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+  },
   canvas: {
     flex: 1,
+  },
+  endpointLabel: {
+    position: 'absolute',
+  },
+  endLabel: {
+    textAlign: 'right',
   },
 });
