@@ -1,5 +1,5 @@
 import { Link, useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { FlatList, Pressable, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -7,13 +7,23 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { BottomTabInset, Spacing, WebTopTabInset } from '@/constants/theme';
 import { useAuth } from '@/lib/auth-context';
+import { formatArrival } from '@/lib/flight-time';
 import { listInboxMessages, type InboxEntry } from '@/lib/messages';
+
+// Arrival text is rounded (minutes at the finest), so a slow tick is enough.
+const ARRIVAL_TICK_MS = 15_000;
 
 export default function InboxScreen() {
   const { profile } = useAuth();
   const [entries, setEntries] = useState<InboxEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), ARRIVAL_TICK_MS);
+    return () => clearInterval(id);
+  }, []);
 
   // Re-fetches on every focus (same as Contacts) rather than subscribing to
   // live updates -- landing itself only happens when someone has Tracking
@@ -70,7 +80,8 @@ export default function InboxScreen() {
             data={entries}
             keyExtractor={(entry) => entry.message.id}
             contentContainerStyle={styles.listContent}
-            renderItem={({ item }) => <InboxRow entry={item} />}
+            renderItem={({ item }) => <InboxRow entry={item} now={now} />}
+            extraData={now}
           />
         )}
       </SafeAreaView>
@@ -78,9 +89,10 @@ export default function InboxScreen() {
   );
 }
 
-function InboxRow({ entry }: { entry: InboxEntry }) {
+function InboxRow({ entry, now }: { entry: InboxEntry; now: number }) {
   const { message, direction, otherParty } = entry;
   const landed = message.status === 'landed';
+  const remainingMs = new Date(message.departed_at).getTime() + message.duration_ms - now;
   const label = otherParty.displayName ?? otherParty.handle ?? '…';
   const timestamp = landed && message.landed_at ? message.landed_at : message.departed_at;
   const preview = message.content_type === 'typed' ? message.content_text : 'Handwritten note';
@@ -104,7 +116,9 @@ function InboxRow({ entry }: { entry: InboxEntry }) {
             </ThemedText>
           ) : null}
           <ThemedText type="small" themeColor="textSecondary">
-            {new Date(timestamp).toLocaleString()}
+            {landed
+              ? new Date(timestamp).toLocaleString()
+              : `${formatArrival(remainingMs)} · sent ${new Date(timestamp).toLocaleString()}`}
           </ThemedText>
         </ThemedView>
       </Pressable>

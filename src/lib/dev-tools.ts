@@ -28,3 +28,23 @@ export async function devResetSendLimit(): Promise<void> {
     throw error;
   }
 }
+
+// ============================================================================
+// DEV-ONLY / TEMPORARY -- grep tag: DEV-ONLY(time-scale)
+// ============================================================================
+//
+// Speed-ups a dev tester can pick in Compose, so a multi-day Standard
+// flight can be watched end to end in minutes. send_message divides the
+// flight time by the factor, and refuses any factor but 1 from an account
+// not in public.dev_testers (see 20261218120000_flight_timing.sql). The
+// picker is rendered only behind `__DEV__` and only for accounts whose
+// get_send_options() says devTimeScaleAvailable.
+//
+// Remove together with dev_testers.
+
+export const DEV_TIME_SCALES: { factor: number; label: string }[] = [
+  { factor: 1, label: 'Real time' },
+  { factor: 60, label: '1 h → 1 min' },
+  { factor: 1440, label: '1 day → 1 min' },
+  { factor: 10080, label: '1 week → 1 min' },
+];

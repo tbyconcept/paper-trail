@@ -13,6 +13,7 @@ import { Spacing } from '@/constants/theme';
 import { useAuth } from '@/lib/auth-context';
 import { flightEndpoints, flightSummary } from '@/lib/flight-labels';
 import { fetchFlightView, formatDistance, type FlightView } from '@/lib/location';
+import { formatArrival } from '@/lib/flight-time';
 import { fetchMessage, landMessage, type FlightMessage } from '@/lib/messages';
 import { supabase } from '@/lib/supabase';
 
@@ -128,10 +129,16 @@ export default function TrackingScreen() {
   const otherName = otherParty?.displayName ?? otherParty?.handle ?? '…';
   const { start, end } = flightEndpoints(viewerIsSender, otherParty, flightView);
   const summary = flightSummary(viewerIsSender, flightView, flightView ? formatDistance(flightView) : null);
-  const etaSeconds =
-    departedAtMs !== null && durationMs !== null
-      ? Math.max(0, Math.ceil((durationMs - (now - departedAtMs)) / 1000))
-      : null;
+  // Rounded on purpose ("Arrives in about 8 days"): the server adds a fixed
+  // privacy offset of up to ±15% to every duration, so an exact countdown
+  // would be false precision. See src/lib/flight-time.ts.
+  const remainingMs =
+    departedAtMs !== null && durationMs !== null ? durationMs - (now - departedAtMs) : null;
+  const timingTags = [
+    message?.delivery_mode === 'express' ? 'Express' : null,
+    // DEV-ONLY(time-scale): make a sped-up test flight obvious.
+    message?.dev_time_scale ? `Dev ×${message.dev_time_scale}` : null,
+  ].filter(Boolean);
 
   // Reopening an already-landed message (e.g. from Inbox) means the real
   // per-frame zone events in FlightCanvas never ran -- their progress
@@ -264,8 +271,18 @@ export default function TrackingScreen() {
         </ThemedView>
 
         <ThemedText type="default">
-          {[summary, landed ? 'Landed' : `ETA ${etaSeconds}s`].filter(Boolean).join(' · ')}
+          {[
+            summary,
+            landed ? 'Landed' : remainingMs !== null ? formatArrival(remainingMs) : null,
+          ]
+            .filter(Boolean)
+            .join(' · ')}
         </ThemedText>
+        {timingTags.length > 0 ? (
+          <ThemedText type="small" themeColor="textSecondary">
+            {timingTags.join(' · ')}
+          </ThemedText>
+        ) : null}
 
         <ThemedView style={styles.log}>
           <ThemedText type="smallBold">Flight log</ThemedText>

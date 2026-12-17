@@ -7,7 +7,14 @@ import { HandwritingCanvas, type StrokeDocument } from '@/components/handwriting
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Fonts, PaperColors, Spacing } from '@/constants/theme';
-import { SendLimitExceededError, sendMessage } from '@/lib/messages';
+import { DEV_TIME_SCALES } from '@/lib/dev-tools';
+import {
+  SendLimitExceededError,
+  fetchSendOptions,
+  sendMessage,
+  type DeliveryMode,
+  type SendOptions,
+} from '@/lib/messages';
 import { supabase } from '@/lib/supabase';
 
 type ComposeMode = 'typed' | 'handwritten';
@@ -21,6 +28,13 @@ export default function ComposeScreen() {
   const [strokes, setStrokes] = useState<StrokeDocument | null>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Express (and the dev time scale) are shown only to accounts the server
+  // says may use them: dev_testers for now, a paid per-send option from
+  // step 11. send_message enforces this regardless of what's shown.
+  const [sendOptions, setSendOptions] = useState<SendOptions | null>(null);
+  const [deliveryMode, setDeliveryMode] = useState<DeliveryMode>('standard');
+  // DEV-ONLY(time-scale)
+  const [devTimeScale, setDevTimeScale] = useState(1);
 
   useEffect(() => {
     let cancelled = false;
@@ -37,6 +51,24 @@ export default function ComposeScreen() {
     };
   }, [contactId]);
 
+  useEffect(() => {
+    let cancelled = false;
+    fetchSendOptions().then(
+      (options) => {
+        if (!cancelled) setSendOptions(options);
+      },
+      // No options means Standard only, which always works.
+      () => {},
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const expressAvailable = sendOptions?.expressAvailable === true;
+  // DEV-ONLY(time-scale): debug builds and dev testers only.
+  const devTimeScaleAvailable = __DEV__ && sendOptions?.devTimeScaleAvailable === true;
+
   async function handleSend() {
     setError(null);
     setSending(true);
@@ -47,6 +79,8 @@ export default function ComposeScreen() {
         contentText: mode === 'typed' ? text.trim() : undefined,
         contentStrokes: mode === 'handwritten' ? (strokes ?? undefined) : undefined,
         penColor: mode === 'handwritten' ? PaperColors.ink : undefined,
+        deliveryMode: expressAvailable ? deliveryMode : 'standard',
+        devTimeScale: devTimeScaleAvailable ? devTimeScale : 1,
       });
       router.replace({ pathname: '/tracking/[messageId]', params: { messageId: message.id } });
     } catch (err) {
@@ -96,6 +130,49 @@ export default function ComposeScreen() {
           <HandwritingCanvas onChangeStrokes={setStrokes} />
         )}
 
+        {expressAvailable ? (
+          <ThemedView style={styles.optionGroup}>
+            <ThemedView style={styles.modeToggle} accessibilityRole="radiogroup">
+              <ModeButton
+                label="Standard"
+                active={deliveryMode === 'standard'}
+                onPress={() => setDeliveryMode('standard')}
+              />
+              <ModeButton
+                label="Express"
+                active={deliveryMode === 'express'}
+                onPress={() => setDeliveryMode('express')}
+              />
+            </ThemedView>
+            <ThemedText type="small" themeColor="textSecondary">
+              {deliveryMode === 'standard'
+                ? 'Flies at 12 mph: across town in minutes, across the country in days.'
+                : 'Arrives in under 12 minutes, however far. (Testing: dev accounts only.)'}
+            </ThemedText>
+          </ThemedView>
+        ) : null}
+
+        {/* DEV-ONLY(time-scale): stripped from release builds by __DEV__;
+            the server refuses any account not in dev_testers. */}
+        {devTimeScaleAvailable ? (
+          <ThemedView style={styles.optionGroup}>
+            <ThemedText type="small" themeColor="textSecondary">
+              Dev time scale
+            </ThemedText>
+            <ThemedView style={styles.modeToggle}>
+              {DEV_TIME_SCALES.map(({ factor, label }) => (
+                <ModeButton
+                  key={factor}
+                  label={label}
+                  active={devTimeScale === factor}
+                  onPress={() => setDevTimeScale(factor)}
+                  compact
+                />
+              ))}
+            </ThemedView>
+          </ThemedView>
+        ) : null}
+
         {error ? (
           <ThemedText type="small" themeColor="accent">
             {error}
@@ -122,17 +199,25 @@ function ModeButton({
   label,
   active,
   onPress,
+  compact = false,
 }: {
   label: string;
   active: boolean;
   onPress: () => void;
+  compact?: boolean;
 }) {
   return (
-    <Pressable onPress={onPress} style={styles.modeButtonPressable}>
+    <Pressable
+      onPress={onPress}
+      style={styles.modeButtonPressable}
+      accessibilityRole="radio"
+      accessibilityState={{ checked: active }}>
       <ThemedView
         type={active ? 'backgroundSelected' : 'backgroundElement'}
-        style={styles.modeButton}>
-        <ThemedText type="small">{label}</ThemedText>
+        style={[styles.modeButton, compact && styles.modeButtonCompact]}>
+        <ThemedText type="small" style={compact ? styles.compactLabel : undefined}>
+          {label}
+        </ThemedText>
       </ThemedView>
     </Pressable>
   );
@@ -164,6 +249,19 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.two,
     alignItems: 'center',
     borderRadius: Spacing.two,
+  },
+  modeButtonCompact: {
+    paddingHorizontal: Spacing.one,
+    justifyContent: 'center',
+    flex: 1,
+  },
+  compactLabel: {
+    fontSize: 12,
+    lineHeight: 16,
+    textAlign: 'center',
+  },
+  optionGroup: {
+    gap: Spacing.one,
   },
   input: {
     flex: 1,

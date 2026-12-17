@@ -11,11 +11,49 @@ export type FlightMessage = {
   pen_color: string | null;
   paper_style: string | null;
   departed_at: string;
+  // bigint in Postgres (Standard flights can run for weeks); well within
+  // JS's safe integer range.
   duration_ms: number;
   landed_at: string | null;
   status: 'in_flight' | 'landed';
+  delivery_mode: DeliveryMode;
+  // DEV-ONLY(time-scale): how much a dev tester sped this flight up; null
+  // for every real flight.
+  dev_time_scale: number | null;
   created_at: string;
 };
+
+export type DeliveryMode = 'standard' | 'express';
+
+export class ExpressNotAvailableError extends Error {
+  constructor() {
+    super('Express isn’t available on this account yet.');
+    this.name = 'ExpressNotAvailableError';
+  }
+}
+
+// What this account may choose in Compose. Only the caller's own status;
+// send_message enforces the same rules whatever the app shows.
+export type SendOptions = {
+  expressAvailable: boolean;
+  // DEV-ONLY(time-scale)
+  devTimeScaleAvailable: boolean;
+};
+
+const NO_SEND_OPTIONS: SendOptions = { expressAvailable: false, devTimeScaleAvailable: false };
+
+export async function fetchSendOptions(): Promise<SendOptions> {
+  const { data, error } = await supabase.rpc('get_send_options');
+  if (error) throw error;
+  const row = (Array.isArray(data) ? data[0] : data) as
+    | { express_available: boolean; dev_time_scale_available: boolean }
+    | undefined;
+  if (!row) return NO_SEND_OPTIONS;
+  return {
+    expressAvailable: row.express_available === true,
+    devTimeScaleAvailable: row.dev_time_scale_available === true,
+  };
+}
 
 export class SendLimitExceededError extends Error {
   constructor() {
@@ -25,8 +63,8 @@ export class SendLimitExceededError extends Error {
 }
 
 // departed_at/duration_ms are chosen server-side (public.send_message) --
-// see 20260901140000_send_flow.sql -- so a client can't fabricate its own
-// flight timing.
+// see 20261218120000_flight_timing.sql -- so a client can't fabricate its
+// own flight timing. The app only asks for a delivery mode.
 export async function sendMessage(params: {
   recipientId: string;
   contentType: 'typed' | 'handwritten';
@@ -34,6 +72,9 @@ export async function sendMessage(params: {
   contentStrokes?: StrokeDocument;
   penColor?: string;
   paperStyle?: string;
+  deliveryMode?: DeliveryMode;
+  // DEV-ONLY(time-scale): dev testers only; the server refuses anyone else.
+  devTimeScale?: number;
 }): Promise<FlightMessage> {
   const { data, error } = await supabase.rpc('send_message', {
     p_recipient_id: params.recipientId,
@@ -42,9 +83,12 @@ export async function sendMessage(params: {
     p_content_strokes: params.contentStrokes ?? null,
     p_pen_color: params.penColor ?? null,
     p_paper_style: params.paperStyle ?? null,
+    p_delivery_mode: params.deliveryMode ?? 'standard',
+    p_dev_time_scale: params.devTimeScale ?? 1,
   });
   if (error) {
     if (error.message.includes('SEND_LIMIT_EXCEEDED')) throw new SendLimitExceededError();
+    if (error.message.includes('EXPRESS_NOT_AVAILABLE')) throw new ExpressNotAvailableError();
     throw error;
   }
   return data as FlightMessage;
