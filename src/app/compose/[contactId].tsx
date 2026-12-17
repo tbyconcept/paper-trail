@@ -1,12 +1,21 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, TextInput } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import {
+  Keyboard,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  TextInput,
+} from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { HandwritingCanvas, type StrokeDocument } from '@/components/handwriting-canvas';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Fonts, PaperColors, Spacing } from '@/constants/theme';
+import { useKeyboard } from '@/hooks/use-keyboard';
 import { DEV_TIME_SCALES } from '@/lib/dev-tools';
 import {
   SendLimitExceededError,
@@ -35,6 +44,8 @@ export default function ComposeScreen() {
   const [deliveryMode, setDeliveryMode] = useState<DeliveryMode>('standard');
   // DEV-ONLY(time-scale)
   const [devTimeScale, setDevTimeScale] = useState(1);
+  const keyboard = useKeyboard();
+  const insets = useSafeAreaInsets();
 
   useEffect(() => {
     let cancelled = false;
@@ -94,102 +105,140 @@ export default function ComposeScreen() {
     }
   }
 
+  function chooseMode(next: ComposeMode) {
+    // Leaving Type mode: put the keyboard away so Handwrite gets the whole
+    // screen, exactly as before.
+    if (next !== 'typed') Keyboard.dismiss();
+    setMode(next);
+  }
+
   const displayName = recipient?.display_name ?? recipient?.handle ?? 'Unknown';
   const isEmpty = mode === 'typed' ? text.trim().length === 0 : strokes === null;
 
+  // Keyboard handling (Type mode). The message area is a ScrollView so a
+  // tap outside the input or a drag down puts the keyboard away; Send sits
+  // outside it, and KeyboardAvoidingView (iOS) / the visual-viewport inset
+  // (web) lift Send and the input above the keyboard. Android resizes the
+  // window itself. While the keyboard is up, the delivery options step
+  // aside so the input keeps its room on small screens (iPhone SE).
+  const typingWithKeyboard = mode === 'typed' && keyboard.visible;
+
+  const deliveryOptions = (
+    <>
+      {expressAvailable ? (
+        <ThemedView style={styles.optionGroup}>
+          <ThemedView style={styles.modeToggle} accessibilityRole="radiogroup">
+            <ModeButton
+              label="Standard"
+              active={deliveryMode === 'standard'}
+              onPress={() => setDeliveryMode('standard')}
+            />
+            <ModeButton
+              label="Express"
+              active={deliveryMode === 'express'}
+              onPress={() => setDeliveryMode('express')}
+            />
+          </ThemedView>
+          <ThemedText type="small" themeColor="textSecondary">
+            {deliveryMode === 'standard'
+              ? 'Flies at 12 mph: across town in minutes, across the country in days.'
+              : 'Arrives in under 12 minutes, however far. (Testing: dev accounts only.)'}
+          </ThemedText>
+        </ThemedView>
+      ) : null}
+
+      {/* DEV-ONLY(time-scale): stripped from release builds by __DEV__;
+          the server refuses any account not in dev_testers. */}
+      {devTimeScaleAvailable ? (
+        <ThemedView style={styles.optionGroup}>
+          <ThemedText type="small" themeColor="textSecondary">
+            Dev time scale
+          </ThemedText>
+          <ThemedView style={styles.scaleGrid} accessibilityRole="radiogroup">
+            {DEV_TIME_SCALES.map(({ factor, label }) => (
+              <ScaleChip
+                key={factor}
+                label={label}
+                active={devTimeScale === factor}
+                onPress={() => setDevTimeScale(factor)}
+              />
+            ))}
+          </ThemedView>
+        </ThemedView>
+      ) : null}
+    </>
+  );
+
   return (
     <ThemedView style={styles.container}>
-      <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right', 'bottom']}>
-        <ThemedView style={styles.header}>
-          <Pressable onPress={() => router.back()} hitSlop={12}>
-            <ThemedText type="link">Cancel</ThemedText>
-          </Pressable>
-          <ThemedText type="smallBold">To {displayName}</ThemedText>
-          <ThemedView />
-        </ThemedView>
-
-        <ThemedView style={styles.modeToggle}>
-          <ModeButton label="Type" active={mode === 'typed'} onPress={() => setMode('typed')} />
-          <ModeButton
-            label="Handwrite"
-            active={mode === 'handwritten'}
-            onPress={() => setMode('handwritten')}
-          />
-        </ThemedView>
-
-        {mode === 'typed' ? (
-          <TextInput
-            style={styles.input}
-            placeholder="Write your message…"
-            placeholderTextColor={PaperColors.pencil}
-            multiline
-            value={text}
-            onChangeText={setText}
-          />
-        ) : (
-          <HandwritingCanvas onChangeStrokes={setStrokes} />
-        )}
-
-        {expressAvailable ? (
-          <ThemedView style={styles.optionGroup}>
-            <ThemedView style={styles.modeToggle} accessibilityRole="radiogroup">
-              <ModeButton
-                label="Standard"
-                active={deliveryMode === 'standard'}
-                onPress={() => setDeliveryMode('standard')}
-              />
-              <ModeButton
-                label="Express"
-                active={deliveryMode === 'express'}
-                onPress={() => setDeliveryMode('express')}
-              />
-            </ThemedView>
-            <ThemedText type="small" themeColor="textSecondary">
-              {deliveryMode === 'standard'
-                ? 'Flies at 12 mph: across town in minutes, across the country in days.'
-                : 'Arrives in under 12 minutes, however far. (Testing: dev accounts only.)'}
-            </ThemedText>
-          </ThemedView>
-        ) : null}
-
-        {/* DEV-ONLY(time-scale): stripped from release builds by __DEV__;
-            the server refuses any account not in dev_testers. */}
-        {devTimeScaleAvailable ? (
-          <ThemedView style={styles.optionGroup}>
-            <ThemedText type="small" themeColor="textSecondary">
-              Dev time scale
-            </ThemedText>
-            <ThemedView style={styles.modeToggle}>
-              {DEV_TIME_SCALES.map(({ factor, label }) => (
-                <ModeButton
-                  key={factor}
-                  label={label}
-                  active={devTimeScale === factor}
-                  onPress={() => setDevTimeScale(factor)}
-                  compact
-                />
-              ))}
-            </ThemedView>
-          </ThemedView>
-        ) : null}
-
-        {error ? (
-          <ThemedText type="small" themeColor="accent">
-            {error}
-          </ThemedText>
-        ) : null}
-
-        <Pressable
-          onPress={handleSend}
-          disabled={sending || isEmpty}
-          style={({ pressed }) => [
-            styles.sendButton,
-            (pressed || sending || isEmpty) && styles.sendButtonDisabled,
+      <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={[
+            styles.body,
+            Platform.OS === 'web' && keyboard.visible && { paddingBottom: keyboard.height },
           ]}>
-          <ThemedText type="smallBold" themeColor="background">
-            {sending ? 'Sending…' : 'Send'}
-          </ThemedText>
-        </Pressable>
+          <Pressable style={styles.header} onPress={Keyboard.dismiss} accessible={false}>
+            <Pressable onPress={() => router.back()} hitSlop={12}>
+              <ThemedText type="link">Cancel</ThemedText>
+            </Pressable>
+            <ThemedText type="smallBold">To {displayName}</ThemedText>
+            <ThemedView />
+          </Pressable>
+
+          <ThemedView style={styles.modeToggle}>
+            <ModeButton label="Type" active={mode === 'typed'} onPress={() => chooseMode('typed')} />
+            <ModeButton
+              label="Handwrite"
+              active={mode === 'handwritten'}
+              onPress={() => chooseMode('handwritten')}
+            />
+          </ThemedView>
+
+          {mode === 'typed' ? (
+            <ScrollView
+              style={styles.typedScroll}
+              contentContainerStyle={styles.typedContent}
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}>
+              <TextInput
+                style={styles.input}
+                placeholder="Write your message…"
+                placeholderTextColor={PaperColors.pencil}
+                multiline
+                scrollEnabled
+                value={text}
+                onChangeText={setText}
+              />
+              {typingWithKeyboard ? null : deliveryOptions}
+            </ScrollView>
+          ) : (
+            <>
+              <HandwritingCanvas onChangeStrokes={setStrokes} />
+              {deliveryOptions}
+            </>
+          )}
+
+          {error ? (
+            <ThemedText type="small" themeColor="accent">
+              {error}
+            </ThemedText>
+          ) : null}
+
+          <Pressable
+            onPress={handleSend}
+            disabled={sending || isEmpty}
+            style={({ pressed }) => [
+              styles.sendButton,
+              // The home-indicator inset only matters with the keyboard down.
+              { marginBottom: keyboard.visible ? Spacing.two : Spacing.three + insets.bottom },
+              (pressed || sending || isEmpty) && styles.sendButtonDisabled,
+            ]}>
+            <ThemedText type="smallBold" themeColor="background">
+              {sending ? 'Sending…' : 'Send'}
+            </ThemedText>
+          </Pressable>
+        </KeyboardAvoidingView>
       </SafeAreaView>
     </ThemedView>
   );
@@ -199,12 +248,10 @@ function ModeButton({
   label,
   active,
   onPress,
-  compact = false,
 }: {
   label: string;
   active: boolean;
   onPress: () => void;
-  compact?: boolean;
 }) {
   return (
     <Pressable
@@ -214,9 +261,40 @@ function ModeButton({
       accessibilityState={{ checked: active }}>
       <ThemedView
         type={active ? 'backgroundSelected' : 'backgroundElement'}
-        style={[styles.modeButton, compact && styles.modeButtonCompact]}>
-        <ThemedText type="small" style={compact ? styles.compactLabel : undefined}>
-          {label}
+        style={styles.modeButton}>
+        <ThemedText type="small">{label}</ThemedText>
+      </ThemedView>
+    </Pressable>
+  );
+}
+
+// DEV-ONLY(time-scale): one choice in the dev time-scale grid. Two per row
+// so every label fits on one line, even on an iPhone SE; the selected one
+// gets an ink border, bold label and a check as well as the fill, so it
+// doesn't depend on colour alone. No `flex: 1` on the inner view: on native
+// that makes its height 0 inside an auto-height row, which is what left
+// these as thin blank pills on iPhone.
+function ScaleChip({
+  label,
+  active,
+  onPress,
+}: {
+  label: string;
+  active: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [styles.scaleChipPressable, pressed && styles.pressed]}
+      accessibilityRole="radio"
+      accessibilityLabel={`Dev time scale: ${label}`}
+      accessibilityState={{ checked: active }}>
+      <ThemedView
+        type={active ? 'backgroundSelected' : 'backgroundElement'}
+        style={[styles.scaleChip, active && styles.scaleChipActive]}>
+        <ThemedText type={active ? 'smallBold' : 'small'} style={styles.scaleChipLabel}>
+          {active ? `✓ ${label}` : label}
         </ThemedText>
       </ThemedView>
     </Pressable>
@@ -229,7 +307,17 @@ const styles = StyleSheet.create({
   },
   safeArea: {
     flex: 1,
+  },
+  body: {
+    flex: 1,
     paddingHorizontal: Spacing.four,
+    gap: Spacing.three,
+  },
+  typedScroll: {
+    flex: 1,
+  },
+  typedContent: {
+    flexGrow: 1,
     gap: Spacing.three,
   },
   header: {
@@ -250,21 +338,42 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     borderRadius: Spacing.two,
   },
-  modeButtonCompact: {
-    paddingHorizontal: Spacing.one,
-    justifyContent: 'center',
-    flex: 1,
+  scaleGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.two,
   },
-  compactLabel: {
-    fontSize: 12,
-    lineHeight: 16,
+  scaleChipPressable: {
+    flexGrow: 1,
+    flexBasis: '45%',
+  },
+  scaleChip: {
+    minHeight: 40,
+    borderRadius: Spacing.two,
+    borderWidth: 2,
+    borderColor: 'transparent',
+    paddingHorizontal: Spacing.two,
+    paddingVertical: Spacing.one,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  scaleChipActive: {
+    borderColor: PaperColors.ink,
+  },
+  scaleChipLabel: {
     textAlign: 'center',
+  },
+  pressed: {
+    opacity: 0.7,
   },
   optionGroup: {
     gap: Spacing.one,
   },
   input: {
     flex: 1,
+    // Room for a few lines even when a small screen with the keyboard up
+    // leaves little else; longer messages scroll inside the input.
+    minHeight: 96,
     fontFamily: Fonts.body,
     fontSize: 18,
     lineHeight: 26,
@@ -276,7 +385,6 @@ const styles = StyleSheet.create({
     borderRadius: Spacing.three,
     paddingVertical: Spacing.three,
     alignItems: 'center',
-    marginBottom: Spacing.three,
   },
   sendButtonDisabled: {
     opacity: 0.5,
