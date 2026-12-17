@@ -5,12 +5,11 @@ import {
   Group,
   Path,
   Skia,
-  useCanvasSize,
   type SkContourMeasure,
   type SkPath,
 } from '@shopify/react-native-skia';
-import { useCallback, useEffect, useMemo } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import {
   type DerivedValue,
   type FrameInfo,
@@ -146,6 +145,12 @@ function buildTreePath(): SkPath {
 
 type Point = { x: number; y: number };
 
+// Space between the start marker's centre and the canvas's bottom edge:
+// the ring (r=5 + 2px stroke) plus a little air.
+const START_MARKER_INSET = 12;
+// Start marker's x, as a fraction of the canvas width.
+const START_X_FRACTION = 0.08;
+
 type Geometry = {
   path: SkPath;
   length: number;
@@ -158,8 +163,10 @@ type Geometry = {
 function buildGeometry(width: number, height: number): Geometry | null {
   if (width <= 0 || height <= 0) return null;
 
-  const originX = width * 0.08;
-  const originY = height * 0.86;
+  const originX = width * START_X_FRACTION;
+  // Near the canvas's bottom edge: the start label sits *below* the canvas,
+  // in normal layout flow (see FlightCanvasImpl), not over it.
+  const originY = height - START_MARKER_INSET;
   const destX = width * 0.92;
   const destY = height * 0.32;
   const cp1X = width * 0.32;
@@ -203,11 +210,17 @@ export default function FlightCanvasImpl({
   end,
   onEvent,
 }: FlightCanvasProps) {
-  // Canvas's onLayout isn't supported on Fabric (see Canvas.tsx's own
-  // deprecation warning) -- useCanvasSize() is Skia's replacement, backed
-  // by an imperative .measure() call on the underlying native view rather
-  // than a layout event.
-  const { ref: canvasRef, size } = useCanvasSize();
+  // Size comes from the wrapping View's onLayout, not Skia's
+  // useCanvasSize(): that measures once on mount, so it went stale when the
+  // in-flow start label below the canvas appeared after the flight view
+  // loaded (or on rotation) -- leaving the start marker clipped off. The
+  // Canvas fills this View exactly. (Only Canvas's *own* onLayout is
+  // unsupported on Fabric; a plain View's is fine.)
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  const onCanvasAreaLayout = useCallback((e: LayoutChangeEvent) => {
+    const { width, height } = e.nativeEvent.layout;
+    setSize((prev) => (prev.width === width && prev.height === height ? prev : { width, height }));
+  }, []);
 
   const geometry = useMemo(() => buildGeometry(size.width, size.height), [size.width, size.height]);
 
@@ -388,156 +401,168 @@ export default function FlightCanvasImpl({
 
   return (
     <View style={styles.root}>
-      <Canvas ref={canvasRef} style={styles.canvas}>
-        {geometry ? (
-          <Group>
-            {/* Dotted guide for the route, fading out at any hidden end */}
-            {[
-              ...(start ? [] : HIDDEN_START_FADE),
-              { from: start ? 0 : 0.12, to: end ? 1 : 0.88, opacity: ROUTE_GUIDE_OPACITY },
-              ...(end ? [] : HIDDEN_END_FADE),
-            ].map((segment) => (
-              <Path
-                key={`${segment.from}-${segment.to}`}
-                path={geometry.path}
-                style="stroke"
-                strokeWidth={1.5}
-                color={PaperColors.pencil}
-                opacity={segment.opacity}
-                start={segment.from}
-                end={segment.to}>
-                <DashPathEffect intervals={[1, 6]} />
-              </Path>
-            ))}
-
-            {/* Solid trail flown so far */}
-            <Path
-              path={geometry.path}
-              style="stroke"
-              strokeWidth={2.5}
-              color={PaperColors.postalRed}
-              start={0}
-              end={progress}
-            />
-
-            {/* Rain-smeared segment of the trail, accumulates and stays */}
-            <Path
-              path={geometry.path}
-              style="stroke"
-              strokeWidth={5}
-              color={PaperColors.rain}
-              opacity={smear}
-              start={RAIN_RANGE[0]}
-              end={rainOverlayEnd}
-            />
-
-            <TreeMarker point={geometry.markers.tree} treePath={shapes.tree} opacity={treeMarkerOpacity} />
-            <Circle
-              cx={geometry.markers.bird.x}
-              cy={geometry.markers.bird.y}
-              r={4}
-              color={PaperColors.ink}
-              opacity={birdMarkerOpacity}
-            />
-            <Circle
-              cx={geometry.markers.bird.x}
-              cy={geometry.markers.bird.y}
-              r={4}
-              style="stroke"
-              strokeWidth={MARKER_OUTLINE_WIDTH}
-              color={PaperColors.ink}
-            />
-            <Circle
-              cx={geometry.markers.wind.x}
-              cy={geometry.markers.wind.y}
-              r={4}
-              color={PaperColors.sky}
-              opacity={windMarkerOpacity}
-            />
-            <Circle
-              cx={geometry.markers.wind.x}
-              cy={geometry.markers.wind.y}
-              r={4}
-              style="stroke"
-              strokeWidth={MARKER_OUTLINE_WIDTH}
-              color={PaperColors.ink}
-            />
-            <ChevronMarker
-              point={geometry.markers.thermal}
-              chevronPath={shapes.chevron}
-              opacity={thermalMarkerOpacity}
-            />
-
-            {/* Route endpoints: sender (hollow ring) and recipient (postmark),
-                each only if that person's location isn't hidden from the viewer */}
-            {start ? (
-              <Circle
-                cx={geometry.start.x}
-                cy={geometry.start.y}
-                r={5}
-                style="stroke"
-                strokeWidth={2}
-                color={PaperColors.ink}
-              />
-            ) : null}
-            {end ? (
-              <Group>
-                <Circle cx={geometry.end.x} cy={geometry.end.y} r={4.5} color={PaperColors.ink} />
-                <Circle
-                  cx={geometry.end.x}
-                  cy={geometry.end.y}
-                  r={8}
+      {/* The canvas area clips, so the absolutely positioned end label can
+          never spill out of it, however long the name or place. */}
+      <View style={styles.canvasArea} onLayout={onCanvasAreaLayout}>
+        <Canvas style={styles.canvas}>
+          {geometry ? (
+            <Group>
+              {/* Dotted guide for the route, fading out at any hidden end */}
+              {[
+                ...(start ? [] : HIDDEN_START_FADE),
+                { from: start ? 0 : 0.12, to: end ? 1 : 0.88, opacity: ROUTE_GUIDE_OPACITY },
+                ...(end ? [] : HIDDEN_END_FADE),
+              ].map((segment) => (
+                <Path
+                  key={`${segment.from}-${segment.to}`}
+                  path={geometry.path}
                   style="stroke"
                   strokeWidth={1.5}
+                  color={PaperColors.pencil}
+                  opacity={segment.opacity}
+                  start={segment.from}
+                  end={segment.to}>
+                  <DashPathEffect intervals={[1, 6]} />
+                </Path>
+              ))}
+
+              {/* Solid trail flown so far */}
+              <Path
+                path={geometry.path}
+                style="stroke"
+                strokeWidth={2.5}
+                color={PaperColors.postalRed}
+                start={0}
+                end={progress}
+              />
+
+              {/* Rain-smeared segment of the trail, accumulates and stays */}
+              <Path
+                path={geometry.path}
+                style="stroke"
+                strokeWidth={5}
+                color={PaperColors.rain}
+                opacity={smear}
+                start={RAIN_RANGE[0]}
+                end={rainOverlayEnd}
+              />
+
+              <TreeMarker point={geometry.markers.tree} treePath={shapes.tree} opacity={treeMarkerOpacity} />
+              <Circle
+                cx={geometry.markers.bird.x}
+                cy={geometry.markers.bird.y}
+                r={4}
+                color={PaperColors.ink}
+                opacity={birdMarkerOpacity}
+              />
+              <Circle
+                cx={geometry.markers.bird.x}
+                cy={geometry.markers.bird.y}
+                r={4}
+                style="stroke"
+                strokeWidth={MARKER_OUTLINE_WIDTH}
+                color={PaperColors.ink}
+              />
+              <Circle
+                cx={geometry.markers.wind.x}
+                cy={geometry.markers.wind.y}
+                r={4}
+                color={PaperColors.sky}
+                opacity={windMarkerOpacity}
+              />
+              <Circle
+                cx={geometry.markers.wind.x}
+                cy={geometry.markers.wind.y}
+                r={4}
+                style="stroke"
+                strokeWidth={MARKER_OUTLINE_WIDTH}
+                color={PaperColors.ink}
+              />
+              <ChevronMarker
+                point={geometry.markers.thermal}
+                chevronPath={shapes.chevron}
+                opacity={thermalMarkerOpacity}
+              />
+
+              {/* Route endpoints: sender (hollow ring) and recipient (postmark),
+                  each only if that person's location isn't hidden from the viewer */}
+              {start ? (
+                <Circle
+                  cx={geometry.start.x}
+                  cy={geometry.start.y}
+                  r={5}
+                  style="stroke"
+                  strokeWidth={2}
                   color={PaperColors.ink}
                 />
+              ) : null}
+              {end ? (
+                <Group>
+                  <Circle cx={geometry.end.x} cy={geometry.end.y} r={4.5} color={PaperColors.ink} />
+                  <Circle
+                    cx={geometry.end.x}
+                    cy={geometry.end.y}
+                    r={8}
+                    style="stroke"
+                    strokeWidth={1.5}
+                    color={PaperColors.ink}
+                  />
+                </Group>
+              ) : null}
+
+              <Group transform={birdTransform} opacity={birdOpacity}>
+                <Path path={shapes.bird} style="stroke" strokeWidth={1.5} color={PaperColors.ink} />
               </Group>
-            ) : null}
 
-            <Group transform={birdTransform} opacity={birdOpacity}>
-              <Path path={shapes.bird} style="stroke" strokeWidth={1.5} color={PaperColors.ink} />
+              <Group transform={planeTransform}>
+                <Path
+                  path={shapes.speedLines}
+                  style="stroke"
+                  strokeWidth={2}
+                  color={PaperColors.sky}
+                  opacity={speedLinesOpacity}
+                />
+                <Path path={shapes.plane} color={PaperColors.ink} style="fill" />
+              </Group>
             </Group>
-
-            <Group transform={planeTransform}>
-              <Path
-                path={shapes.speedLines}
-                style="stroke"
-                strokeWidth={2}
-                color={PaperColors.sky}
-                opacity={speedLinesOpacity}
-              />
-              <Path path={shapes.plane} color={PaperColors.ink} style="fill" />
-            </Group>
-          </Group>
+          ) : null}
+        </Canvas>
+        {geometry && end ? (
+          <EndpointLabel
+            endpoint={end}
+            prefix="To"
+            align="right"
+            style={{
+              right: Math.max(0, size.width - geometry.end.x - 8),
+              top: geometry.end.y + LABEL_GAP + 4,
+              maxWidth: size.width * 0.45,
+            }}
+          />
         ) : null}
-      </Canvas>
-      {geometry && start ? (
+      </View>
+      {/* Start label: in normal flow under the canvas (not absolute), so it
+          takes real height and pushes whatever follows -- the legend --
+          down instead of overlapping it, for any length of name or place.
+          Indented to sit under the start marker. */}
+      {start ? (
         <EndpointLabel
           endpoint={start}
           prefix="From"
           align="left"
           style={{
-            left: Math.max(0, geometry.start.x - 6),
-            top: geometry.start.y + LABEL_GAP,
-            maxWidth: size.width * 0.45,
+            marginLeft: Math.max(0, size.width * START_X_FRACTION - 6),
+            marginTop: START_LABEL_GAP,
+            marginBottom: START_LABEL_GAP * 3,
+            maxWidth: size.width > 0 ? size.width * 0.7 : undefined,
           }}
-        />
-      ) : null}
-      {geometry && end ? (
-        <EndpointLabel
-          endpoint={end}
-          prefix="To"
-          align="right"
-          style={{
-            right: Math.max(0, size.width - geometry.end.x - 8),
-            top: geometry.end.y + LABEL_GAP + 4,
-            maxWidth: size.width * 0.45,
-          }}
+          inFlow
         />
       ) : null}
     </View>
   );
 }
+
+const START_LABEL_GAP = 2;
 
 const LABEL_GAP = 8;
 
@@ -546,18 +571,32 @@ function EndpointLabel({
   prefix,
   align,
   style,
+  inFlow = false,
 }: {
   endpoint: FlightEndpoint;
   prefix: 'From' | 'To';
   align: 'left' | 'right';
-  style: { left?: number; right?: number; top: number; maxWidth: number };
+  style: {
+    left?: number;
+    right?: number;
+    top?: number;
+    marginLeft?: number;
+    marginTop?: number;
+    marginBottom?: number;
+    maxWidth?: number;
+  };
+  inFlow?: boolean;
 }) {
   const textAlign = align === 'right' ? styles.endLabel : null;
   return (
     <View
       accessible
       accessibilityLabel={`${prefix} ${endpoint.label}${endpoint.place ? `, ${endpoint.place}` : ''}`}
-      style={[styles.endpointLabel, align === 'right' && styles.endLabelBox, style]}>
+      style={[
+        inFlow ? styles.inFlowLabel : styles.endpointLabel,
+        align === 'right' && styles.endLabelBox,
+        style,
+      ]}>
       <ThemedText type="smallBold" numberOfLines={1} style={textAlign}>
         {endpoint.label}
       </ThemedText>
@@ -646,11 +685,18 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
   },
+  canvasArea: {
+    flex: 1,
+    overflow: 'hidden',
+  },
   canvas: {
     flex: 1,
   },
   endpointLabel: {
     position: 'absolute',
+  },
+  inFlowLabel: {
+    alignSelf: 'flex-start',
   },
   endLabel: {
     textAlign: 'right',

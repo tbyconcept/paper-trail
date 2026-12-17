@@ -127,7 +127,9 @@ begin
     raise exception 'not authenticated';
   end if;
 
-  -- Daily free-send cap (purchased extra sends land in build step 8).
+  -- Daily free-send cap. Purchased extra sends arrive with the purchase
+  -- flow (build step 11); dev_testers can reset the cap meanwhile with
+  -- dev_reset_send_limit().
   -- The WHERE on the update branch makes this atomic: if the existing
   -- row is already at cap, the conflict is skipped, RETURNING yields no
   -- row, and v_used stays null.

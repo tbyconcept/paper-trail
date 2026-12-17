@@ -83,6 +83,12 @@ revoke insert, update, delete, truncate, references, trigger
 -- One change per 7 days -- limits a sender's ability to triangulate a
 -- hidden recipient by re-sending from different cities. Setting the first
 -- city, or re-saving the same city, is always allowed.
+--
+-- DEV-ONLY(city-cooldown): accounts in public.dev_testers skip the
+-- cooldown, so routes and visibility can be tested from several cities.
+-- dev_testers is unreachable from clients (see 20261216120000), so no real
+-- user can add themselves. Remove this exemption together with dev_testers
+-- at the purchase flow (build step 11).
 -- Raises CITY_CHANGE_COOLDOWN while the cooldown is running; the client
 -- reads its own city_changed_at to show when it ends.
 
@@ -122,7 +128,9 @@ begin
     if v_existing.city_geoname_id = p_geoname_id then
       return; -- same city: nothing to do, cooldown untouched
     end if;
-    if now() < v_existing.city_changed_at + interval '7 days' then
+    if now() < v_existing.city_changed_at + interval '7 days'
+       -- DEV-ONLY(city-cooldown): see the note above.
+       and not exists (select 1 from public.dev_testers where user_id = v_uid) then
       raise exception 'CITY_CHANGE_COOLDOWN';
     end if;
   end if;

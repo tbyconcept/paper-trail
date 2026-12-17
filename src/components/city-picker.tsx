@@ -11,13 +11,14 @@ import {
   searchCities,
   type CityResult,
 } from '@/lib/geocoding';
-import { CityChangeCooldownError, setHomeCity } from '@/lib/location';
+import { CITY_CHANGE_COOLDOWN_DAYS, CityChangeCooldownError, setHomeCity } from '@/lib/location';
 
 const SEARCH_DEBOUNCE_MS = 300;
 
 // Search-and-select for a home city. Used by onboarding (home-city.tsx)
 // and Settings (settings/city.tsx). Saving goes through set_home_city;
-// `onSaved` runs after the server accepted it.
+// `onSaved` runs after the server accepted it. Tapping a result asks for
+// confirmation first, because the city can only change once a week.
 export function CityPicker({ onSaved }: { onSaved: () => void | Promise<void> }) {
   const [query, setQuery] = useState('');
   // The last answered search, keyed by its query: results, "searching" and
@@ -27,6 +28,7 @@ export function CityPicker({ onSaved }: { onSaved: () => void | Promise<void> })
     results: CityResult[];
     error: string | null;
   } | null>(null);
+  const [confirming, setConfirming] = useState<CityResult | null>(null);
   const [savingId, setSavingId] = useState<number | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
 
@@ -59,13 +61,19 @@ export function CityPicker({ onSaved }: { onSaved: () => void | Promise<void> })
     };
   }, [trimmed, searchable]);
 
-  async function handleSelect(city: CityResult) {
+  function handleSelect(city: CityResult) {
+    setSaveError(null);
+    setConfirming(city);
+  }
+
+  async function handleConfirm(city: CityResult) {
     setSaveError(null);
     setSavingId(city.geonameId);
     try {
       await setHomeCity(city);
       await onSaved();
     } catch (err) {
+      setConfirming(null);
       setSaveError(
         err instanceof CityChangeCooldownError
           ? err.message
@@ -87,7 +95,10 @@ export function CityPicker({ onSaved }: { onSaved: () => void | Promise<void> })
         autoCorrect={false}
         autoFocus
         value={query}
-        onChangeText={setQuery}
+        onChangeText={(text) => {
+          setQuery(text);
+          setConfirming(null);
+        }}
         accessibilityLabel="Search for your city"
       />
 
@@ -97,36 +108,68 @@ export function CityPicker({ onSaved }: { onSaved: () => void | Promise<void> })
         </ThemedText>
       ) : null}
 
-      <FlatList
-        data={results}
-        keyExtractor={(item) => String(item.geonameId)}
-        keyboardShouldPersistTaps="handled"
-        style={styles.list}
-        ListEmptyComponent={
-          searching ? (
-            <ActivityIndicator color={PaperColors.pencil} style={styles.spinner} />
-          ) : searchable && !error ? (
-            <ThemedText type="small" themeColor="textSecondary">
-              No cities found for “{trimmed}”.
-            </ThemedText>
-          ) : undefined
-        }
-        renderItem={({ item }) => (
-          <Pressable
-            onPress={() => handleSelect(item)}
-            disabled={savingId !== null}
-            accessibilityRole="button"
-            accessibilityLabel={formatCityLine(item)}
-            style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}>
-            <ThemedText type="smallBold">{item.name}</ThemedText>
-            <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
-              {savingId === item.geonameId
-                ? 'Saving…'
-                : [item.region, item.country].filter(Boolean).join(', ')}
-            </ThemedText>
-          </Pressable>
-        )}
-      />
+      {confirming ? (
+        <ThemedView
+          type="backgroundElement"
+          style={styles.confirmCard}
+          accessibilityLiveRegion="polite">
+          <ThemedText type="smallBold">
+            Make {formatCityLine(confirming)} your home city?
+          </ThemedText>
+          <ThemedText type="small">
+            You can only change your home city once a week ({CITY_CHANGE_COOLDOWN_DAYS} days), so
+            check it’s the right one.
+          </ThemedText>
+          <ThemedView style={styles.confirmActions}>
+            <Pressable
+              onPress={() => setConfirming(null)}
+              disabled={savingId !== null}
+              accessibilityRole="button"
+              hitSlop={8}
+              style={({ pressed }) => [styles.secondaryButton, pressed && styles.rowPressed]}>
+              <ThemedText type="small">Choose another</ThemedText>
+            </Pressable>
+            <Pressable
+              onPress={() => handleConfirm(confirming)}
+              disabled={savingId !== null}
+              accessibilityRole="button"
+              accessibilityLabel={`Confirm ${formatCityLine(confirming)}`}
+              style={({ pressed }) => [styles.primaryButton, pressed && styles.rowPressed]}>
+              <ThemedText type="smallBold" style={styles.primaryButtonText}>
+                {savingId !== null ? 'Saving…' : 'Confirm'}
+              </ThemedText>
+            </Pressable>
+          </ThemedView>
+        </ThemedView>
+      ) : (
+        <FlatList
+          data={results}
+          keyExtractor={(item) => String(item.geonameId)}
+          keyboardShouldPersistTaps="handled"
+          style={styles.list}
+          ListEmptyComponent={
+            searching ? (
+              <ActivityIndicator color={PaperColors.pencil} style={styles.spinner} />
+            ) : searchable && !error ? (
+              <ThemedText type="small" themeColor="textSecondary">
+                No cities found for “{trimmed}”.
+              </ThemedText>
+            ) : undefined
+          }
+          renderItem={({ item }) => (
+            <Pressable
+              onPress={() => handleSelect(item)}
+              accessibilityRole="button"
+              accessibilityLabel={formatCityLine(item)}
+              style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}>
+              <ThemedText type="smallBold">{item.name}</ThemedText>
+              <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
+                {[item.region, item.country].filter(Boolean).join(', ')}
+              </ThemedText>
+            </Pressable>
+          )}
+        />
+      )}
 
       <Pressable onPress={() => Linking.openURL(GEOCODING_CREDIT.url)} accessibilityRole="link">
         <ThemedText type="small" themeColor="textSecondary" style={styles.credit}>
@@ -163,6 +206,31 @@ const styles = StyleSheet.create({
   },
   rowPressed: {
     opacity: 0.6,
+  },
+  confirmCard: {
+    borderRadius: Spacing.two,
+    padding: Spacing.three,
+    gap: Spacing.two,
+  },
+  confirmActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+    gap: Spacing.three,
+    backgroundColor: 'transparent',
+  },
+  secondaryButton: {
+    paddingVertical: Spacing.two,
+    paddingHorizontal: Spacing.two,
+  },
+  primaryButton: {
+    backgroundColor: PaperColors.ink,
+    borderRadius: Spacing.two,
+    paddingVertical: Spacing.two,
+    paddingHorizontal: Spacing.three,
+  },
+  primaryButtonText: {
+    color: PaperColors.paper,
   },
   credit: {
     fontSize: 11,

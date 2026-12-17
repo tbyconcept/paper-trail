@@ -75,9 +75,19 @@ export default function SettingsScreen() {
           <ThemedView type="backgroundElement" style={styles.card}>
             <ThemedText type="smallBold">{city ? formatCityLine(city) : 'Not set'}</ThemedText>
             {inCooldown && cooldownEnd ? (
-              <ThemedText type="small" themeColor="textSecondary">
-                You can change it again on {cooldownEnd.toLocaleDateString()}.
-              </ThemedText>
+              <>
+                <ThemedText type="small" themeColor="textSecondary">
+                  You can change it again on {cooldownEnd.toLocaleDateString()}.
+                </ThemedText>
+                {/* DEV-ONLY(city-cooldown): dev_testers skip the cooldown in
+                    set_home_city(). Stripped from release builds by __DEV__;
+                    the server still refuses anyone not on dev_testers. */}
+                {__DEV__ ? (
+                  <Pressable onPress={() => router.push('/settings/city')} hitSlop={8}>
+                    <ThemedText type="link">Change anyway (dev testers only)</ThemedText>
+                  </Pressable>
+                ) : null}
+              </>
             ) : (
               <Pressable onPress={() => router.push('/settings/city')} hitSlop={8}>
                 <ThemedText type="link">Change</ThemedText>
