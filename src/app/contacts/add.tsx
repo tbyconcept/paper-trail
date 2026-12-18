@@ -37,7 +37,7 @@ export default function AddContactScreen() {
   async function handleAdd(contact: ContactProfile) {
     if (!profile) return;
     try {
-      await addContact(profile.id, contact.id);
+      await addContact(contact.id);
       setAddedIds((prev) => new Set(prev).add(contact.id));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not add contact.');

@@ -62,6 +62,22 @@ export class SendLimitExceededError extends Error {
   }
 }
 
+// First contact (20261219120000_first_contact.sql): a plane to someone who
+// hasn't accepted you waits as a "hello", and only one may wait at a time.
+export class FirstPlaneWaitingError extends Error {
+  constructor() {
+    super('Your first plane is still waiting for a reply');
+    this.name = 'FirstPlaneWaitingError';
+  }
+}
+
+export class RecipientBlockedByYouError extends Error {
+  constructor() {
+    super('You’ve blocked this person. Unblock them to send.');
+    this.name = 'RecipientBlockedByYouError';
+  }
+}
+
 // departed_at/duration_ms are chosen server-side (public.send_message) --
 // see 20261218120000_flight_timing.sql -- so a client can't fabricate its
 // own flight timing. The app only asks for a delivery mode.
@@ -89,6 +105,8 @@ export async function sendMessage(params: {
   if (error) {
     if (error.message.includes('SEND_LIMIT_EXCEEDED')) throw new SendLimitExceededError();
     if (error.message.includes('EXPRESS_NOT_AVAILABLE')) throw new ExpressNotAvailableError();
+    if (error.message.includes('FIRST_PLANE_WAITING')) throw new FirstPlaneWaitingError();
+    if (error.message.includes('RECIPIENT_BLOCKED_BY_YOU')) throw new RecipientBlockedByYouError();
     throw error;
   }
   return data as FlightMessage;
