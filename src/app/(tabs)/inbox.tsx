@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { HelloCard } from '@/components/hello-card';
 import { PaperPlane } from '@/components/paper-plane';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
@@ -27,6 +28,7 @@ import {
 import { useAuth } from '@/lib/auth-context';
 import { listContacts, type ContactProfile } from '@/lib/contacts';
 import { formatLandsIn } from '@/lib/flight-time';
+import { acceptHello, blockUser, listHellos, type Hello } from '@/lib/hellos';
 import { hasLanded, listInboxMessages, remainingFlightMs, type InboxEntry } from '@/lib/messages';
 import { buildPigeonholes, personLabel, type Pigeonhole } from '@/lib/pigeonholes';
 import { loadReadMessageIds } from '@/lib/read-markers';
@@ -47,19 +49,20 @@ export default function InboxScreen() {
   const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [stripWidth, setStripWidth] = useState(0);
+  const [hellos, setHellos] = useState<Hello[]>([]);
 
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), ARRIVAL_TICK_MS);
     return () => clearInterval(id);
   }, []);
 
-  // Re-fetches on every focus (same as Contacts) rather than subscribing to
-  // live updates; coming back from the person screen also picks up the
-  // planes just marked read there.
-  useFocusEffect(
-    useCallback(() => {
+  // Loads the planes, contacts, read markers and hellos. Runs on every
+  // focus (same as Contacts) rather than subscribing to live updates --
+  // coming back from the person screen also picks up the planes just
+  // marked read there -- and again after Accept or Block.
+  const load = useCallback(
+    (isCancelled: () => boolean) => {
       if (!profile) return;
-      let cancelled = false;
       const loadedAt = Date.now();
       setNow(loadedAt);
       Promise.all([
@@ -73,24 +76,56 @@ export default function InboxScreen() {
       ])
         .then(
           ([[messages, read], contactList]) => {
-            if (cancelled) return;
+            if (isCancelled()) return;
             setEntries(messages);
             setContacts(contactList);
             setReadIds(read);
             setError(null);
           },
           (err) => {
-            if (!cancelled) setError(err instanceof Error ? err.message : 'Could not load inbox.');
+            if (!isCancelled())
+              setError(err instanceof Error ? err.message : 'Could not load inbox.');
           },
         )
         .finally(() => {
-          if (!cancelled) setLoaded(true);
+          if (!isCancelled()) setLoaded(true);
         });
+      // Separate from the rest so a failure here never hides the wall.
+      listHellos().then(
+        (list) => {
+          if (!isCancelled()) setHellos(list);
+        },
+        () => {
+          if (!isCancelled()) setHellos([]);
+        },
+      );
+    },
+    [profile],
+  );
+
+  useFocusEffect(
+    useCallback(() => {
+      let cancelled = false;
+      load(() => cancelled);
       return () => {
         cancelled = true;
       };
-    }, [profile]),
+    }, [load]),
   );
+
+  // The card goes at once; the reload then brings in the delivered plane
+  // and the person's cubby.
+  async function handleAccept(senderId: string) {
+    await acceptHello(senderId);
+    setHellos((prev) => prev.filter((h) => h.senderId !== senderId));
+    load(() => false);
+  }
+
+  async function handleBlock(senderId: string) {
+    await blockUser(senderId);
+    setHellos((prev) => prev.filter((h) => h.senderId !== senderId));
+    load(() => false);
+  }
 
   const holes = useMemo(
     () => buildPigeonholes(entries, contacts, readIds, now),
@@ -156,6 +191,23 @@ export default function InboxScreen() {
             </View>
           ) : null}
 
+          {hellos.length > 0 ? (
+            <View style={styles.section}>
+              <ThemedText style={styles.sectionLabel}>NEW HELLO</ThemedText>
+              <View style={styles.hellos}>
+                {hellos.map((hello) => (
+                  <HelloCard
+                    key={hello.senderId}
+                    hello={hello}
+                    now={now}
+                    onAccept={() => handleAccept(hello.senderId)}
+                    onBlock={() => handleBlock(hello.senderId)}
+                  />
+                ))}
+              </View>
+            </View>
+          ) : null}
+
           <View style={[styles.section, styles.wall]}>
             {rows.map((row, i) => (
               <View key={i} style={styles.wallRow}>
@@ -194,11 +246,7 @@ function OnTheWayCard({ entry, now, width }: { entry: InboxEntry; now: number; w
         })
       }
       accessibilityLabel={`${entry.direction === 'sent' ? 'To' : 'From'} ${name}, ${eta}`}
-      style={({ pressed }) => [
-        styles.onTheWay,
-        { width },
-        pressed && styles.pressed,
-      ]}>
+      style={({ pressed }) => [styles.onTheWay, { width }, pressed && styles.pressed]}>
       <PaperPlane width={30} fill={PaperColors.sky} style={styles.onTheWayIcon} />
       <View style={styles.onTheWayText}>
         <ThemedText style={styles.onTheWayName} numberOfLines={1}>
@@ -313,6 +361,9 @@ const styles = StyleSheet.create({
     letterSpacing: 12 * 0.12,
     color: PaperColors.mutedText,
     marginBottom: Spacing.two,
+  },
+  hellos: {
+    gap: 10,
   },
   strip: {
     gap: STRIP_GAP,
