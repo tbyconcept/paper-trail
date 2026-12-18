@@ -14,7 +14,7 @@ import { AuthProvider, useAuth } from '@/lib/auth-context';
 
 SplashScreen.preventAutoHideAsync();
 
-// Stack headers (Settings, Shop, Add contact, Home city): back buttons are
+// Stack headers (Settings, Shop, Add contact, Home city, a person's pigeonhole): back buttons are
 // links, so they take the gold accent; titles are headings, so Fraunces.
 // Header backgrounds and layout are React Navigation's defaults, unchanged.
 const lightNavTheme = { ...DefaultTheme, colors: { ...DefaultTheme.colors, primary: PaperColors.gold } };
@@ -70,6 +70,9 @@ function RootLayoutNav() {
           <Stack.Screen name="paywall" options={{ presentation: 'modal', title: 'Shop' }} />
           <Stack.Screen name="settings/index" options={{ title: 'Settings' }} />
           <Stack.Screen name="settings/city" options={{ title: 'Home city' }} />
+          {/* A person's pigeonhole, from the Inbox wall; the screen sets
+              its own title (the person's name). */}
+          <Stack.Screen name="person/[userId]" options={{ title: '' }} />
         </Stack.Protected>
 
         <Stack.Protected guard={!session}>

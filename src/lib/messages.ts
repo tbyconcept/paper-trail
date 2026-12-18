@@ -152,3 +152,22 @@ export async function listInboxMessages(userId: string): Promise<InboxEntry[]> {
     };
   });
 }
+
+// A plane counts as landed once the server says so, or once its arrival
+// time has passed -- landing is only written when someone has Tracking open
+// (or by the sweep), so status can lag behind the clock.
+export function hasLanded(message: FlightMessage, now: number): boolean {
+  if (message.status === 'landed') return true;
+  return new Date(message.departed_at).getTime() + message.duration_ms <= now;
+}
+
+export function remainingFlightMs(message: FlightMessage, now: number): number {
+  return new Date(message.departed_at).getTime() + message.duration_ms - now;
+}
+
+// The most recent thing that happened to a plane, for ordering people on
+// the Inbox wall.
+export function lastActivityMs(message: FlightMessage): number {
+  const departed = new Date(message.departed_at).getTime();
+  return message.landed_at ? Math.max(departed, new Date(message.landed_at).getTime()) : departed;
+}

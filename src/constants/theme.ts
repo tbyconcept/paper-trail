@@ -39,6 +39,10 @@ export const PaperColors = {
   // paper and 4.52:1 on paperDark. #B5432E stays for the graphics and
   // links listed above.
   errorText: '#A13C29',
+  // Inbox "Pigeonholes" wall: the inside of a cubby (sits in a paperDark
+  // frame), and the second, slightly older-looking plane in a cubby.
+  cubby: '#D3C39D',
+  creamDeep: '#F3E9D2',
   sky: '#7FA6C4',
   rain: '#56707D',
   // Graphics only (route dots, tree fill, hairlines, placeholders) -- too
@@ -108,3 +112,8 @@ export const BottomTabInset = Platform.select({ ios: 50, android: 80 }) ?? 0;
 // on web only.
 export const WebTopTabInset = Platform.select({ web: 88 }) ?? 0;
 export const MaxContentWidth = 800;
+
+// Ink (navy) at a given opacity, for hairlines and dashed outlines.
+export function inkAlpha(alpha: number): string {
+  return `rgba(44, 58, 74, ${alpha})`;
+}
