@@ -1,18 +1,25 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, StyleSheet, TextInput } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { StyleSheet, TextInput, View } from 'react-native';
 
+import { GoldButton, OnboardingFrame, TextLink, backTo } from '@/components/onboarding-ui';
 import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
 import { Fonts, PaperColors, Spacing } from '@/constants/theme';
+import { useOnboarding } from '@/lib/onboarding';
+import { friendlyAuthError } from '@/lib/onboarding-core';
 import { supabase } from '@/lib/supabase';
 
+// First-run step 3 (dot 2). Same behavior as before: verifies the code,
+// resends it, or goes back to change the number. On success the root
+// layout's guards see the new session and move on (to the next onboarding
+// step for a new account, to the Inbox for a complete one).
 export default function VerifyScreen() {
   const { phone } = useLocalSearchParams<{ phone: string }>();
+  const { dryRun } = useOnboarding();
   const [code, setCode] = useState('');
   const [verifying, setVerifying] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
 
   async function handleVerify() {
     if (code.trim().length < 6) {
@@ -20,6 +27,12 @@ export default function VerifyScreen() {
       return;
     }
     setError(null);
+    setNote(null);
+    // DEV-ONLY(onboarding-replay): already signed in; just go on.
+    if (dryRun) {
+      router.push('/onboarding/profile');
+      return;
+    }
     setVerifying(true);
     const { error: verifyError } = await supabase.auth.verifyOtp({
       phone,
@@ -28,76 +41,67 @@ export default function VerifyScreen() {
     });
     setVerifying(false);
     if (verifyError) {
-      setError(verifyError.message);
-      return;
+      setError(friendlyAuthError('verify', verifyError));
     }
-    // On success, the root layout's Stack.Protected guards pick up the new
-    // session and redirect automatically (to /handle for first-time users).
   }
 
   async function handleResend() {
     setError(null);
-    const { error: otpError } = await supabase.auth.signInWithOtp({ phone });
-    if (otpError) setError(otpError.message);
+    setNote(null);
+    if (!dryRun) {
+      const { error: otpError } = await supabase.auth.signInWithOtp({ phone });
+      if (otpError) {
+        setError(friendlyAuthError('send_code', otpError));
+        return;
+      }
+    }
+    setNote('We sent a new code.');
   }
 
   return (
-    <ThemedView style={styles.container}>
-      <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right', 'bottom']}>
-        <ThemedText type="title">Enter code</ThemedText>
-        <ThemedText themeColor="textSecondary">Sent to {phone}</ThemedText>
+    <OnboardingFrame step={2} back={backTo('/phone')}>
+      <ThemedText type="title" accessibilityRole="header">
+        Enter code
+      </ThemedText>
+      <ThemedText themeColor="textSecondary">Sent to {phone}</ThemedText>
 
-        <TextInput
-          style={styles.input}
-          placeholder="123456"
-          placeholderTextColor={PaperColors.pencil}
-          keyboardType="number-pad"
-          textContentType="oneTimeCode"
-          maxLength={6}
-          autoFocus
-          value={code}
-          onChangeText={setCode}
-        />
+      <TextInput
+        style={styles.input}
+        placeholder="123456"
+        placeholderTextColor={PaperColors.pencil}
+        keyboardType="number-pad"
+        textContentType="oneTimeCode"
+        autoComplete="sms-otp"
+        maxLength={6}
+        autoFocus
+        value={code}
+        onChangeText={setCode}
+        onSubmitEditing={handleVerify}
+        accessibilityLabel="6-digit code"
+      />
 
-        {error ? (
-          <ThemedText type="small" themeColor="error">
-            {error}
-          </ThemedText>
-        ) : null}
+      {error ? (
+        <ThemedText type="small" themeColor="error" accessibilityLiveRegion="polite">
+          {error}
+        </ThemedText>
+      ) : null}
+      {note ? (
+        <ThemedText type="small" themeColor="textSecondary" accessibilityLiveRegion="polite">
+          {note}
+        </ThemedText>
+      ) : null}
 
-        <Pressable
-          onPress={handleVerify}
-          disabled={verifying}
-          style={({ pressed }) => [
-            styles.button,
-            (pressed || verifying) && styles.buttonDisabled,
-          ]}>
-          <ThemedText type="button" themeColor="onAccent">
-            {verifying ? 'Verifying…' : 'Verify'}
-          </ThemedText>
-        </Pressable>
+      <GoldButton label="Verify" busyLabel="Verifying…" busy={verifying} onPress={handleVerify} />
 
-        <Pressable onPress={handleResend} style={styles.linkRow}>
-          <ThemedText type="link">Resend code</ThemedText>
-        </Pressable>
-        <Pressable onPress={() => router.back()} style={styles.linkRow}>
-          <ThemedText type="link">Change number</ThemedText>
-        </Pressable>
-      </SafeAreaView>
-    </ThemedView>
+      <View style={styles.links}>
+        <TextLink label="Resend code" align="center" onPress={handleResend} />
+        <TextLink label="Change number" align="center" onPress={backTo('/phone')} />
+      </View>
+    </OnboardingFrame>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  safeArea: {
-    flex: 1,
-    justifyContent: 'center',
-    paddingHorizontal: Spacing.four,
-    gap: Spacing.three,
-  },
   input: {
     // Digits are typed here: letterFont has even, lining figures.
     fontFamily: Fonts.letterFont,
@@ -108,16 +112,7 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.three,
     backgroundColor: PaperColors.paperDark,
   },
-  button: {
-    backgroundColor: PaperColors.gold,
-    borderRadius: Spacing.three,
-    paddingVertical: Spacing.three,
-    alignItems: 'center',
-  },
-  buttonDisabled: {
-    opacity: 0.6,
-  },
-  linkRow: {
+  links: {
     alignItems: 'center',
   },
 });

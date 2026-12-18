@@ -15,11 +15,18 @@ import { CITY_CHANGE_COOLDOWN_DAYS, CityChangeCooldownError, setHomeCity } from 
 
 const SEARCH_DEBOUNCE_MS = 300;
 
-// Search-and-select for a home city. Used by onboarding (home-city.tsx)
+// Search-and-select for a home city. Used by onboarding (onboarding/city.tsx)
 // and Settings (settings/city.tsx). Saving goes through set_home_city;
 // `onSaved` runs after the server accepted it. Tapping a result asks for
 // confirmation first, because the city can only change once a week.
-export function CityPicker({ onSaved }: { onSaved: () => void | Promise<void> }) {
+export function CityPicker({
+  onSaved,
+  saveCity = setHomeCity,
+}: {
+  onSaved: () => void | Promise<void>;
+  // DEV-ONLY(onboarding-replay): the dry run passes a no-op here.
+  saveCity?: (city: CityResult) => Promise<void>;
+}) {
   const [query, setQuery] = useState('');
   // The last answered search, keyed by its query: results, "searching" and
   // search errors are all derived from it for the current query.
@@ -45,12 +52,12 @@ export function CityPicker({ onSaved }: { onSaved: () => void | Promise<void> })
     const timer = setTimeout(() => {
       searchCities(trimmed, controller.signal).then(
         (found) => setAnswer({ query: trimmed, results: found, error: null }),
-        (err) => {
+        () => {
           if (controller.signal.aborted) return;
           setAnswer({
             query: trimmed,
             results: [],
-            error: err instanceof Error ? err.message : 'City search failed.',
+            error: 'City search isn’t working right now. Try again in a moment.',
           });
         },
       );
@@ -70,16 +77,14 @@ export function CityPicker({ onSaved }: { onSaved: () => void | Promise<void> })
     setSaveError(null);
     setSavingId(city.geonameId);
     try {
-      await setHomeCity(city);
+      await saveCity(city);
       await onSaved();
     } catch (err) {
       setConfirming(null);
       setSaveError(
         err instanceof CityChangeCooldownError
           ? err.message
-          : err instanceof Error
-            ? err.message
-            : 'Could not save your city.',
+          : 'We couldn’t save your city. Check your connection and try again.',
       );
     } finally {
       setSavingId(null);
@@ -171,7 +176,10 @@ export function CityPicker({ onSaved }: { onSaved: () => void | Promise<void> })
         />
       )}
 
-      <Pressable onPress={() => Linking.openURL(GEOCODING_CREDIT.url)} accessibilityRole="link">
+      <Pressable
+        onPress={() => Linking.openURL(GEOCODING_CREDIT.url)}
+        accessibilityRole="link"
+        style={styles.creditLink}>
         <ThemedText type="small" themeColor="textSecondary" style={styles.credit}>
           {GEOCODING_CREDIT.text}
         </ThemedText>
@@ -219,11 +227,16 @@ const styles = StyleSheet.create({
     gap: Spacing.three,
     backgroundColor: 'transparent',
   },
+  // 44 pt minimum tap targets.
   secondaryButton: {
+    minHeight: 44,
+    justifyContent: 'center',
     paddingVertical: Spacing.two,
     paddingHorizontal: Spacing.two,
   },
   primaryButton: {
+    minHeight: 44,
+    justifyContent: 'center',
     backgroundColor: PaperColors.gold,
     borderRadius: Spacing.two,
     paddingVertical: Spacing.two,
@@ -232,10 +245,13 @@ const styles = StyleSheet.create({
   primaryButtonText: {
     color: PaperColors.white,
   },
+  creditLink: {
+    minHeight: 44,
+    justifyContent: 'center',
+  },
   credit: {
     fontSize: 11,
     lineHeight: 16,
     textAlign: 'center',
-    paddingBottom: Spacing.two,
   },
 });
