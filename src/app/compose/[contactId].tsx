@@ -202,7 +202,9 @@ export default function ComposeScreen() {
               keyboardShouldPersistTaps="handled"
               keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}>
               <TextInput
-                style={styles.input}
+                // The letter is in the letter font; the placeholder (shown
+                // only while empty) stays in the interface font.
+                style={[styles.input, text.length > 0 && styles.inputLetter]}
                 placeholder="Write your message…"
                 placeholderTextColor={PaperColors.pencil}
                 multiline
@@ -234,7 +236,7 @@ export default function ComposeScreen() {
               { marginBottom: keyboard.visible ? Spacing.two : Spacing.three + insets.bottom },
               (pressed || sending || isEmpty) && styles.sendButtonDisabled,
             ]}>
-            <ThemedText type="smallBold" themeColor="onAccent">
+            <ThemedText type="button" themeColor="onAccent">
               {sending ? 'Sending…' : 'Send'}
             </ThemedText>
           </Pressable>
@@ -379,6 +381,9 @@ const styles = StyleSheet.create({
     lineHeight: 26,
     textAlignVertical: 'top',
     paddingTop: Spacing.two,
+  },
+  inputLetter: {
+    fontFamily: Fonts.letterFont,
   },
   sendButton: {
     backgroundColor: PaperColors.gold,

@@ -87,13 +87,30 @@ export type ThemeColor = keyof typeof Colors.light & keyof typeof Colors.dark;
 
 // Family names as registered by @expo-google-fonts/* via useFonts() in the
 // root layout — same name works across iOS, Android, and web.
-//   display: headings, large titles, big numbers (Fraunces Bold).
-//   body / bodyBold: everything else -- body text, labels, times, buttons,
-//   message text (Courier Prime).
+//   display (Fraunces 700): headings, titles, buttons, the small uppercase
+//     labels, count badges.
+//   bodyEmphasis (Fraunces 600): emphasized text -- names, statuses, the
+//     bold line of a row.
+//   body (Fraunces 400): reading text -- body, times, handles, ETAs,
+//     placeholders, error messages, text inputs.
+//   letterFont: the body of a typed letter (the Compose text box and the
+//     message reader), plus the digit-entry fields (phone number and
+//     verification code, placeholders included), where Fraunces' old-style
+//     figures read badly. Change this one line to switch them all.
 export const Fonts = {
   display: 'Fraunces_700Bold',
-  body: 'CourierPrime_400Regular',
-  bodyBold: 'CourierPrime_700Bold',
+  bodyEmphasis: 'Fraunces_600SemiBold',
+  body: 'Fraunces_400Regular',
+  letterFont: 'CourierPrime_400Regular',
+} as const;
+
+// Letter-spacing for the small uppercase labels ("PAPER TRAIL", "ON THE
+// WAY", "NEW HELLO"), in px at 12px. Fraunces is wider and has finer
+// hairlines than Courier Prime, so these are tighter than before
+// (0.16em / 0.12em) to keep the letters crisp.
+export const LabelSpacing = {
+  kicker: 12 * 0.1,
+  section: 12 * 0.08,
 } as const;
 
 export const Spacing = {

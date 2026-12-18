@@ -86,7 +86,9 @@ export default function PersonScreen() {
     <ThemedView style={styles.container}>
       <Stack.Screen options={{ title }} />
       <SafeAreaView style={styles.safeArea} edges={['left', 'right', 'bottom']}>
-        <ScrollView contentContainerStyle={styles.content}>
+        <ScrollView
+          contentInsetAdjustmentBehavior="automatic"
+          contentContainerStyle={styles.content}>
           {error ? (
             <ThemedText type="small" themeColor="error">
               {error}
@@ -120,7 +122,7 @@ export default function PersonScreen() {
               router.push({ pathname: '/compose/[contactId]', params: { contactId: userId } })
             }
             style={({ pressed }) => [styles.sendButton, pressed && styles.pressed]}>
-            <ThemedText type="smallBold" themeColor="onAccent" numberOfLines={1}>
+            <ThemedText type="button" themeColor="onAccent" numberOfLines={1}>
               {firstName ? `Send a plane to ${firstName}` : 'Send a plane'}
             </ThemedText>
           </Pressable>

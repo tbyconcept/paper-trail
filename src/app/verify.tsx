@@ -72,7 +72,7 @@ export default function VerifyScreen() {
             styles.button,
             (pressed || verifying) && styles.buttonDisabled,
           ]}>
-          <ThemedText type="smallBold" themeColor="onAccent">
+          <ThemedText type="button" themeColor="onAccent">
             {verifying ? 'Verifying…' : 'Verify'}
           </ThemedText>
         </Pressable>
@@ -99,7 +99,8 @@ const styles = StyleSheet.create({
     gap: Spacing.three,
   },
   input: {
-    fontFamily: Fonts.body,
+    // Digits are typed here: letterFont has even, lining figures.
+    fontFamily: Fonts.letterFont,
     fontSize: 24,
     letterSpacing: 4,
     borderRadius: Spacing.two,

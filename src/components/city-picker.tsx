@@ -135,7 +135,7 @@ export function CityPicker({ onSaved }: { onSaved: () => void | Promise<void> })
               accessibilityRole="button"
               accessibilityLabel={`Confirm ${formatCityLine(confirming)}`}
               style={({ pressed }) => [styles.primaryButton, pressed && styles.rowPressed]}>
-              <ThemedText type="smallBold" style={styles.primaryButtonText}>
+              <ThemedText type="button" style={styles.primaryButtonText}>
                 {savingId !== null ? 'Saving…' : 'Confirm'}
               </ThemedText>
             </Pressable>

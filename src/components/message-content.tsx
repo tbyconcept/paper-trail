@@ -2,7 +2,7 @@ import { ScrollView, StyleSheet } from 'react-native';
 
 import { HandwritingReader } from '@/components/handwriting-reader';
 import { ThemedText } from '@/components/themed-text';
-import { PaperColors, Spacing } from '@/constants/theme';
+import { Fonts, PaperColors, Spacing } from '@/constants/theme';
 import type { FlightMessage } from '@/lib/messages';
 
 // The "open the letter" view -- shown in Tracking's flight-canvas slot once
@@ -30,7 +30,10 @@ const styles = StyleSheet.create({
   textContent: {
     padding: Spacing.three,
   },
+  // The letter itself: the one place (with Compose's text box) that uses
+  // the letter font.
   text: {
+    fontFamily: Fonts.letterFont,
     fontSize: 20,
     lineHeight: 30,
   },

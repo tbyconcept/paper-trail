@@ -89,7 +89,7 @@ export default function HandleScreen() {
           onPress={handleSave}
           disabled={saving}
           style={({ pressed }) => [styles.button, (pressed || saving) && styles.buttonDisabled]}>
-          <ThemedText type="smallBold" themeColor="onAccent">
+          <ThemedText type="button" themeColor="onAccent">
             {saving ? 'Saving…' : 'Continue'}
           </ThemedText>
         </Pressable>

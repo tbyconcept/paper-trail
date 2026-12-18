@@ -85,7 +85,7 @@ export function HelloCard({
                 styles.blockButton,
                 (pressed || busy) && styles.pressed,
               ]}>
-              <ThemedText type="smallBold" themeColor="onAccent">
+              <ThemedText type="button" themeColor="onAccent">
                 Block
               </ThemedText>
             </Pressable>
@@ -113,7 +113,7 @@ export function HelloCard({
               styles.acceptButton,
               (pressed || busy) && styles.pressed,
             ]}>
-            <ThemedText type="smallBold" themeColor="onAccent">
+            <ThemedText type="button" themeColor="onAccent">
               {busy ? 'Accepting…' : 'Accept'}
             </ThemedText>
           </Pressable>
@@ -166,7 +166,7 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   name: {
-    fontFamily: Fonts.bodyBold,
+    fontFamily: Fonts.bodyEmphasis,
     fontSize: 14,
     lineHeight: 18,
   },
