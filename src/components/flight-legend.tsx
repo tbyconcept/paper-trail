@@ -98,6 +98,7 @@ const styles = StyleSheet.create({
     borderRadius: 2,
   },
   flownBar: {
+    // Matches the trail: postal red, not the gold accent (see flight-canvas-impl.tsx).
     height: 3,
     backgroundColor: PaperColors.postalRed,
   },

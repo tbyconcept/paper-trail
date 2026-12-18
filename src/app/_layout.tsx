@@ -1,18 +1,29 @@
-import { CourierPrime_400Regular, CourierPrime_700Bold } from '@expo-google-fonts/courier-prime';
-import { SpecialElite_400Regular } from '@expo-google-fonts/special-elite';
+// Per-weight subpaths: each package's main entry require()s every weight
+// (all 18 for Fraunces), and Metro would bundle every one of them.
+import { CourierPrime_400Regular } from '@expo-google-fonts/courier-prime/400Regular';
+import { CourierPrime_700Bold } from '@expo-google-fonts/courier-prime/700Bold';
+import { Fraunces_700Bold } from '@expo-google-fonts/fraunces/700Bold';
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import { useFonts } from 'expo-font';
 import { useEffect } from 'react';
 import { useColorScheme } from 'react-native';
 import * as SplashScreen from 'expo-splash-screen';
 
+import { Fonts, PaperColors } from '@/constants/theme';
 import { AuthProvider, useAuth } from '@/lib/auth-context';
 
 SplashScreen.preventAutoHideAsync();
 
+// Stack headers (Settings, Shop, Add contact, Home city): back buttons are
+// links, so they take the gold accent; titles are headings, so Fraunces.
+// Header backgrounds and layout are React Navigation's defaults, unchanged.
+const lightNavTheme = { ...DefaultTheme, colors: { ...DefaultTheme.colors, primary: PaperColors.gold } };
+const darkNavTheme = { ...DarkTheme, colors: { ...DarkTheme.colors, primary: PaperColors.gold } };
+const headerTitleStyle = { fontFamily: Fonts.display, color: PaperColors.ink };
+
 export default function RootLayout() {
   const [fontsLoaded] = useFonts({
-    SpecialElite_400Regular,
+    Fraunces_700Bold,
     CourierPrime_400Regular,
     CourierPrime_700Bold,
   });
@@ -46,8 +57,8 @@ function RootLayoutNav() {
   const hasHomeCity = !!profile?.homeCity;
 
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <Stack>
+    <ThemeProvider value={colorScheme === 'dark' ? darkNavTheme : lightNavTheme}>
+      <Stack screenOptions={{ headerTitleStyle }}>
         <Stack.Protected guard={!!session && hasHandle && hasHomeCity}>
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen name="compose/[contactId]" options={{ headerShown: false }} />

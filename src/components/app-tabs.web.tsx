@@ -12,7 +12,7 @@ import { Pressable, View, StyleSheet } from 'react-native';
 import { ThemedText } from './themed-text';
 import { ThemedView } from './themed-view';
 
-import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { MaxContentWidth, PaperColors, Spacing } from '@/constants/theme';
 
 export default function AppTabs() {
   return (
@@ -43,6 +43,9 @@ export function TabButton({ children, isFocused, ...props }: TabTriggerSlotProps
       <ThemedView
         type={isFocused ? 'backgroundSelected' : 'backgroundElement'}
         style={styles.tabButtonView}>
+        {/* Active tab: 3px gold bar on the top edge. Absolutely positioned,
+            so it doesn't move the label or change the tab's size. */}
+        {isFocused ? <View style={styles.activeBar} /> : null}
         <ThemedText type="small" themeColor={isFocused ? 'text' : 'textSecondary'}>
           {children}
         </ThemedText>
@@ -94,5 +97,15 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.one,
     paddingHorizontal: Spacing.three,
     borderRadius: Spacing.three,
+    // Clips the active bar to the tab's rounded corners.
+    overflow: 'hidden',
+  },
+  activeBar: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 3,
+    backgroundColor: PaperColors.gold,
   },
 });

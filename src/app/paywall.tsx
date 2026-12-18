@@ -91,7 +91,7 @@ const styles = StyleSheet.create({
   devPanel: {
     borderWidth: 2,
     borderStyle: 'dashed',
-    borderColor: PaperColors.postalRed,
+    borderColor: PaperColors.gold,
     borderRadius: Spacing.two,
     padding: Spacing.three,
     gap: Spacing.two,
@@ -101,7 +101,7 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.two,
     borderRadius: Spacing.two,
     borderWidth: 1,
-    borderColor: PaperColors.postalRed,
+    borderColor: PaperColors.gold,
   },
   devButtonDisabled: {
     opacity: 0.5,

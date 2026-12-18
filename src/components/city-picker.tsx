@@ -224,13 +224,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.two,
   },
   primaryButton: {
-    backgroundColor: PaperColors.ink,
+    backgroundColor: PaperColors.gold,
     borderRadius: Spacing.two,
     paddingVertical: Spacing.two,
     paddingHorizontal: Spacing.three,
   },
   primaryButtonText: {
-    color: PaperColors.paper,
+    color: PaperColors.white,
   },
   credit: {
     fontSize: 11,

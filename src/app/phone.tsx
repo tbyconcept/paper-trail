@@ -63,7 +63,7 @@ export default function PhoneScreen() {
           onPress={handleContinue}
           disabled={sending}
           style={({ pressed }) => [styles.button, (pressed || sending) && styles.buttonDisabled]}>
-          <ThemedText type="smallBold" themeColor="background">
+          <ThemedText type="smallBold" themeColor="onAccent">
             {sending ? 'Sending code…' : 'Send code'}
           </ThemedText>
         </Pressable>
@@ -91,7 +91,7 @@ const styles = StyleSheet.create({
     backgroundColor: PaperColors.paperDark,
   },
   button: {
-    backgroundColor: PaperColors.postalRed,
+    backgroundColor: PaperColors.gold,
     borderRadius: Spacing.three,
     paddingVertical: Spacing.three,
     alignItems: 'center',
