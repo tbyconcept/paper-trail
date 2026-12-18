@@ -93,9 +93,10 @@ export type ThemeColor = keyof typeof Colors.light & keyof typeof Colors.dark;
 //     bold line of a row.
 //   body (Fraunces 400): reading text -- body, times, handles, ETAs,
 //     placeholders, error messages, text inputs.
-//   letterFont: the body of a typed letter ONLY (the Compose text box and
-//     the message reader). Change this one line to switch letters to
-//     another font.
+//   letterFont: the body of a typed letter (the Compose text box and the
+//     message reader), plus the digit-entry fields (phone number and
+//     verification code, placeholders included), where Fraunces' old-style
+//     figures read badly. Change this one line to switch them all.
 export const Fonts = {
   display: 'Fraunces_700Bold',
   bodyEmphasis: 'Fraunces_600SemiBold',
