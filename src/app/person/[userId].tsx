@@ -2,13 +2,13 @@
 // from a cubby on the Inbox wall.
 import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { ScrollView, StyleSheet } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PlaneCard } from '@/components/plane-card';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { MaxContentWidth, PaperColors, Spacing } from '@/constants/theme';
 import { useAuth } from '@/lib/auth-context';
 import { hasLanded, listInboxMessages, type InboxEntry } from '@/lib/messages';
 import { personLabel } from '@/lib/pigeonholes';
@@ -37,10 +37,13 @@ export default function PersonScreen() {
     useCallback(() => {
       if (!profile || !userId) return;
       let cancelled = false;
-      setNow(Date.now());
+      const loadedAt = Date.now();
+      setNow(loadedAt);
       // listInboxMessages is newest first already; this person's planes are
-      // a filter of it (one query shape for both screens).
-      Promise.all([listInboxMessages(profile.id), loadReadMessageIds(profile.id)])
+      // a filter of it (one query shape for both screens). Read markers get
+      // all planes, for the first-launch baseline.
+      listInboxMessages(profile.id)
+        .then(async (all) => [all, await loadReadMessageIds(profile.id, all, loadedAt)] as const)
         .then(
           ([all, read]) => {
             if (cancelled) return;
@@ -62,6 +65,8 @@ export default function PersonScreen() {
   );
 
   const title = name || (entries[0] ? personLabel(entries[0].otherParty) : '');
+  // "Maya Chen" -> "Maya"; a handle-only label ("@maya") is kept whole.
+  const firstName = title.split(/\s+/)[0] ?? '';
 
   async function open(entry: InboxEntry) {
     const landed = hasLanded(entry.message, now);
@@ -80,7 +85,7 @@ export default function PersonScreen() {
   return (
     <ThemedView style={styles.container}>
       <Stack.Screen options={{ title }} />
-      <SafeAreaView style={styles.safeArea} edges={['left', 'right']}>
+      <SafeAreaView style={styles.safeArea} edges={['left', 'right', 'bottom']}>
         <ScrollView contentContainerStyle={styles.content}>
           {error ? (
             <ThemedText type="small" themeColor="error">
@@ -106,6 +111,20 @@ export default function PersonScreen() {
             />
           ))}
         </ScrollView>
+        {/* Always shown, also before any planes: opens Compose the same
+            way the Contacts tab does. */}
+        <View style={styles.footer}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() =>
+              router.push({ pathname: '/compose/[contactId]', params: { contactId: userId } })
+            }
+            style={({ pressed }) => [styles.sendButton, pressed && styles.pressed]}>
+            <ThemedText type="smallBold" themeColor="onAccent" numberOfLines={1}>
+              {firstName ? `Send a plane to ${firstName}` : 'Send a plane'}
+            </ThemedText>
+          </Pressable>
+        </View>
       </SafeAreaView>
     </ThemedView>
   );
@@ -124,6 +143,25 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     padding: Spacing.four,
     gap: Spacing.two,
+  },
+  footer: {
+    width: '100%',
+    maxWidth: MaxContentWidth,
+    alignSelf: 'center',
+    paddingHorizontal: Spacing.four,
+    paddingTop: Spacing.two,
+    paddingBottom: Spacing.three,
+  },
+  // Same primary button as Compose's Send.
+  sendButton: {
+    backgroundColor: PaperColors.gold,
+    borderRadius: Spacing.three,
+    paddingVertical: Spacing.three,
+    paddingHorizontal: Spacing.three,
+    alignItems: 'center',
+  },
+  pressed: {
+    opacity: 0.7,
   },
   empty: {
     textAlign: 'center',

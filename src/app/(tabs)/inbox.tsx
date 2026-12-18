@@ -53,14 +53,19 @@ export default function InboxScreen() {
     useCallback(() => {
       if (!profile) return;
       let cancelled = false;
-      setNow(Date.now());
+      const loadedAt = Date.now();
+      setNow(loadedAt);
       Promise.all([
-        listInboxMessages(profile.id),
+        // Read markers need the planes (first-launch baseline), so they
+        // load after the messages.
+        listInboxMessages(profile.id).then(
+          async (messages) =>
+            [messages, await loadReadMessageIds(profile.id, messages, loadedAt)] as const,
+        ),
         listContacts(profile.id),
-        loadReadMessageIds(profile.id),
       ])
         .then(
-          ([messages, contactList, read]) => {
+          ([[messages, read], contactList]) => {
             if (cancelled) return;
             setEntries(messages);
             setContacts(contactList);
@@ -368,15 +373,17 @@ const styles = StyleSheet.create({
   plane: {
     position: 'absolute',
   },
-  // The first (newest) plane sits in front; the second peeks out behind it.
+  // Tucked into the cubby opening, below the top edge and clear of the
+  // count badge (top-right). The first (newest) plane sits left and in
+  // front; the second sits right, a little lower, behind it.
   planeFront: {
-    top: -2,
-    left: 8,
+    top: 26,
+    left: 12,
     transform: [{ rotate: '-10deg' }],
   },
   planeBack: {
-    top: 6,
-    left: 26,
+    top: 40,
+    right: 8,
     transform: [{ rotate: '8deg' }],
   },
   badge: {
