@@ -10,11 +10,15 @@ function toContactProfile(row: { id: string; handle: string | null; display_name
   return { id: row.id, handle: row.handle, displayName: row.display_name };
 }
 
+// Accepted contacts only: 'pending' rows are hellos waiting for a reply
+// and 'blocked' rows are people you've blocked (see
+// 20261219120000_first_contact.sql).
 export async function listContacts(userId: string): Promise<ContactProfile[]> {
   const { data: rows, error } = await supabase
     .from('contacts')
     .select('contact_user_id')
-    .eq('user_id', userId);
+    .eq('user_id', userId)
+    .eq('status', 'accepted');
   if (error) throw error;
 
   const ids = (rows ?? []).map((row) => row.contact_user_id);
@@ -49,10 +53,20 @@ export async function searchProfilesByHandle(
   return (data ?? []).map(toContactProfile);
 }
 
-export async function addContact(userId: string, contactUserId: string): Promise<void> {
-  const { error } = await supabase
-    .from('contacts')
-    .insert({ user_id: userId, contact_user_id: contactUserId, source: 'manual' });
-  // 23505 = already a contact -- treat as success.
-  if (error && error.code !== '23505') throw error;
+export class ContactBlockedError extends Error {
+  constructor() {
+    super('You’ve blocked this person. Unblock them to add them.');
+    this.name = 'ContactBlockedError';
+  }
+}
+
+// Contacts are written only by server functions now (clients can read
+// their own rows but not write them). add_contact is a no-op for someone
+// already added, and accepts a hello that's waiting from them.
+export async function addContact(contactUserId: string): Promise<void> {
+  const { error } = await supabase.rpc('add_contact', { p_user_id: contactUserId });
+  if (error) {
+    if (error.message.includes('BLOCKED')) throw new ContactBlockedError();
+    throw error;
+  }
 }
