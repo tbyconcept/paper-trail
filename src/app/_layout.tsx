@@ -1,7 +1,9 @@
 // Per-weight subpaths: each package's main entry require()s every weight
 // (all 18 for Fraunces), and Metro would bundle every one of them.
+// Courier Prime is only the letter font (Fonts.letterFont), one weight.
 import { CourierPrime_400Regular } from '@expo-google-fonts/courier-prime/400Regular';
-import { CourierPrime_700Bold } from '@expo-google-fonts/courier-prime/700Bold';
+import { Fraunces_400Regular } from '@expo-google-fonts/fraunces/400Regular';
+import { Fraunces_600SemiBold } from '@expo-google-fonts/fraunces/600SemiBold';
 import { Fraunces_700Bold } from '@expo-google-fonts/fraunces/700Bold';
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import { useFonts } from 'expo-font';
@@ -23,9 +25,10 @@ const headerTitleStyle = { fontFamily: Fonts.display, color: PaperColors.ink };
 
 export default function RootLayout() {
   const [fontsLoaded] = useFonts({
+    Fraunces_400Regular,
+    Fraunces_600SemiBold,
     Fraunces_700Bold,
     CourierPrime_400Regular,
-    CourierPrime_700Bold,
   });
 
   if (!fontsLoaded) {

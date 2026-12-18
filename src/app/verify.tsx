@@ -72,7 +72,7 @@ export default function VerifyScreen() {
             styles.button,
             (pressed || verifying) && styles.buttonDisabled,
           ]}>
-          <ThemedText type="smallBold" themeColor="onAccent">
+          <ThemedText type="button" themeColor="onAccent">
             {verifying ? 'Verifying…' : 'Verify'}
           </ThemedText>
         </Pressable>

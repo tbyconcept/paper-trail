@@ -20,6 +20,7 @@ import {
   BottomTabInset,
   Fonts,
   inkAlpha,
+  LabelSpacing,
   MaxContentWidth,
   PaperColors,
   Spacing,
@@ -331,10 +332,10 @@ const styles = StyleSheet.create({
     paddingBottom: BottomTabInset + Spacing.four,
   },
   kicker: {
-    fontFamily: Fonts.bodyBold,
+    fontFamily: Fonts.display,
     fontSize: 12,
     lineHeight: 16,
-    letterSpacing: 12 * 0.16,
+    letterSpacing: LabelSpacing.kicker,
     color: PaperColors.mutedText,
   },
   title: {
@@ -355,10 +356,10 @@ const styles = StyleSheet.create({
     marginTop: Spacing.four,
   },
   sectionLabel: {
-    fontFamily: Fonts.bodyBold,
+    fontFamily: Fonts.display,
     fontSize: 12,
     lineHeight: 16,
-    letterSpacing: 12 * 0.12,
+    letterSpacing: LabelSpacing.section,
     color: PaperColors.mutedText,
     marginBottom: Spacing.two,
   },
@@ -390,7 +391,7 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   onTheWayName: {
-    fontFamily: Fonts.bodyBold,
+    fontFamily: Fonts.bodyEmphasis,
     fontSize: 14,
     lineHeight: 18,
   },
@@ -470,7 +471,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   badgeText: {
-    fontFamily: Fonts.bodyBold,
+    fontFamily: Fonts.display,
     fontSize: 13,
     lineHeight: 16,
     color: PaperColors.white,
@@ -489,7 +490,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   name: {
-    fontFamily: Fonts.bodyBold,
+    fontFamily: Fonts.bodyEmphasis,
     fontSize: 13,
     lineHeight: 16,
     textAlign: 'center',

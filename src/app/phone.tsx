@@ -63,7 +63,7 @@ export default function PhoneScreen() {
           onPress={handleContinue}
           disabled={sending}
           style={({ pressed }) => [styles.button, (pressed || sending) && styles.buttonDisabled]}>
-          <ThemedText type="smallBold" themeColor="onAccent">
+          <ThemedText type="button" themeColor="onAccent">
             {sending ? 'Sending code…' : 'Send code'}
           </ThemedText>
         </Pressable>

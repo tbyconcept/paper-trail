@@ -4,7 +4,7 @@ import { Fonts, ThemeColor } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 export type ThemedTextProps = TextProps & {
-  type?: 'default' | 'title' | 'small' | 'smallBold' | 'subtitle' | 'link' | 'code';
+  type?: 'default' | 'title' | 'small' | 'smallBold' | 'button' | 'subtitle' | 'link' | 'code';
   themeColor?: ThemeColor;
 };
 
@@ -20,6 +20,7 @@ export function ThemedText({ style, type = 'default', themeColor, ...rest }: The
         type === 'title' && styles.title,
         type === 'small' && styles.small,
         type === 'smallBold' && styles.smallBold,
+        type === 'button' && styles.button,
         type === 'subtitle' && styles.subtitle,
         type === 'link' && styles.link,
         type === 'code' && styles.code,
@@ -36,8 +37,15 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 20,
   },
+  // Emphasized small text (600).
   smallBold: {
-    fontFamily: Fonts.bodyBold,
+    fontFamily: Fonts.bodyEmphasis,
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  // Text on buttons (700).
+  button: {
+    fontFamily: Fonts.display,
     fontSize: 14,
     lineHeight: 20,
   },
