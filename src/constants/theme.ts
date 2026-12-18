@@ -29,11 +29,16 @@ export const PaperColors = {
   goldText: '#7F5510',
   goldLight: '#F0D9A0',
   white: '#FFFFFF',
-  // Postal red is NOT a general accent. Keep it to: error messages, unread
-  // count badges, the red landing ring, "Block" links, "Delete account", the
-  // red ink pen color, and the flight card's "flown so far" trail (+ its
-  // legend swatch).
+  // Postal red is NOT a general accent. Keep it to: unread count badges,
+  // the red landing ring, "Block" links, "Delete account", the red ink pen
+  // color, and the flight card's "flown so far" trail (+ its legend
+  // swatch). Error messages use errorText below.
   postalRed: '#B5432E',
+  // Darker postal red for small error text only. Same hue as postalRed;
+  // the closest shade that reaches 4.5:1 on both backgrounds: 5.30:1 on
+  // paper and 4.52:1 on paperDark. #B5432E stays for the graphics and
+  // links listed above.
+  errorText: '#A13C29',
   sky: '#7FA6C4',
   rain: '#56707D',
   // Graphics only (route dots, tree fill, hairlines, placeholders) -- too
@@ -56,7 +61,8 @@ export const Colors = {
     // Small gold text on cards (backgroundElement / paperDark).
     accentOnCard: PaperColors.goldText,
     onAccent: PaperColors.white,
-    error: PaperColors.postalRed,
+    // Error messages (small text).
+    error: PaperColors.errorText,
   },
   dark: {
     text: PaperColors.ink,
@@ -68,7 +74,8 @@ export const Colors = {
     // Small gold text on cards (backgroundElement / paperDark).
     accentOnCard: PaperColors.goldText,
     onAccent: PaperColors.white,
-    error: PaperColors.postalRed,
+    // Error messages (small text).
+    error: PaperColors.errorText,
   },
 } as const;
 
