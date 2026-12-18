@@ -80,7 +80,7 @@ export default function HandleScreen() {
         />
 
         {error ? (
-          <ThemedText type="small" themeColor="accent">
+          <ThemedText type="small" themeColor="error">
             {error}
           </ThemedText>
         ) : null}
@@ -89,7 +89,7 @@ export default function HandleScreen() {
           onPress={handleSave}
           disabled={saving}
           style={({ pressed }) => [styles.button, (pressed || saving) && styles.buttonDisabled]}>
-          <ThemedText type="smallBold" themeColor="background">
+          <ThemedText type="smallBold" themeColor="onAccent">
             {saving ? 'Saving…' : 'Continue'}
           </ThemedText>
         </Pressable>
@@ -118,7 +118,7 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.two,
   },
   button: {
-    backgroundColor: PaperColors.postalRed,
+    backgroundColor: PaperColors.gold,
     borderRadius: Spacing.three,
     paddingVertical: Spacing.three,
     alignItems: 'center',

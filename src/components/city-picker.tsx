@@ -103,7 +103,7 @@ export function CityPicker({ onSaved }: { onSaved: () => void | Promise<void> })
       />
 
       {error ? (
-        <ThemedText type="small" themeColor="accent">
+        <ThemedText type="small" themeColor="error">
           {error}
         </ThemedText>
       ) : null}
@@ -224,13 +224,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.two,
   },
   primaryButton: {
-    backgroundColor: PaperColors.ink,
+    backgroundColor: PaperColors.gold,
     borderRadius: Spacing.two,
     paddingVertical: Spacing.two,
     paddingHorizontal: Spacing.three,
   },
   primaryButtonText: {
-    color: PaperColors.paper,
+    color: PaperColors.white,
   },
   credit: {
     fontSize: 11,

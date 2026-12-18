@@ -65,7 +65,7 @@ export default function AddContactScreen() {
         />
 
         {error ? (
-          <ThemedText type="small" themeColor="accent">
+          <ThemedText type="small" themeColor="error">
             {error}
           </ThemedText>
         ) : null}
@@ -92,7 +92,9 @@ export default function AddContactScreen() {
                 ) : null}
               </ThemedView>
               <Pressable onPress={() => handleAdd(item)} disabled={addedIds.has(item.id)} hitSlop={12}>
-                <ThemedText type="link">{addedIds.has(item.id) ? 'Added' : 'Add'}</ThemedText>
+                <ThemedText type="link" themeColor="accentOnCard">
+                  {addedIds.has(item.id) ? 'Added' : 'Add'}
+                </ThemedText>
               </Pressable>
             </ThemedView>
           )}

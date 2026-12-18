@@ -2,6 +2,8 @@ import { Canvas, Group, Path, useCanvasSize } from '@shopify/react-native-skia';
 import { useMemo } from 'react';
 import { StyleSheet } from 'react-native';
 
+import { PaperColors } from '@/constants/theme';
+
 import { buildStrokePath, type StrokeDocument } from './handwriting-stroke-path';
 
 // See flight-canvas-impl.tsx's header comment -- same rule applies here:
@@ -13,7 +15,7 @@ export type HandwritingReaderProps = {
   penColor?: string;
 };
 
-export default function HandwritingReaderImpl({ document, penColor = '#2C3A4A' }: HandwritingReaderProps) {
+export default function HandwritingReaderImpl({ document, penColor = PaperColors.ink }: HandwritingReaderProps) {
   // Static (read-only) counterpart to HandwritingCanvasImpl -- same
   // buildStrokePath geometry, no gesture handling, no committed/active
   // state, since the document is already finished.

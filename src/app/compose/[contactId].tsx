@@ -220,7 +220,7 @@ export default function ComposeScreen() {
           )}
 
           {error ? (
-            <ThemedText type="small" themeColor="accent">
+            <ThemedText type="small" themeColor="error">
               {error}
             </ThemedText>
           ) : null}
@@ -234,7 +234,7 @@ export default function ComposeScreen() {
               { marginBottom: keyboard.visible ? Spacing.two : Spacing.three + insets.bottom },
               (pressed || sending || isEmpty) && styles.sendButtonDisabled,
             ]}>
-            <ThemedText type="smallBold" themeColor="background">
+            <ThemedText type="smallBold" themeColor="onAccent">
               {sending ? 'Sending…' : 'Send'}
             </ThemedText>
           </Pressable>
@@ -381,7 +381,7 @@ const styles = StyleSheet.create({
     paddingTop: Spacing.two,
   },
   sendButton: {
-    backgroundColor: PaperColors.postalRed,
+    backgroundColor: PaperColors.gold,
     borderRadius: Spacing.three,
     paddingVertical: Spacing.three,
     alignItems: 'center',

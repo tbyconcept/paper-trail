@@ -209,7 +209,7 @@ export default function TrackingScreen() {
     return (
       <ThemedView style={styles.container}>
         <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right', 'bottom']}>
-          <ThemedText themeColor="accent">{loadError}</ThemedText>
+          <ThemedText themeColor="error">{loadError}</ThemedText>
           <Pressable onPress={() => router.replace('/')} hitSlop={12}>
             <ThemedText type="link">Done</ThemedText>
           </Pressable>

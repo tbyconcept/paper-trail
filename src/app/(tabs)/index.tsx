@@ -59,7 +59,7 @@ export default function ContactsScreen() {
         </ThemedView>
 
         {error ? (
-          <ThemedText type="small" themeColor="accent">
+          <ThemedText type="small" themeColor="error">
             {error}
           </ThemedText>
         ) : null}

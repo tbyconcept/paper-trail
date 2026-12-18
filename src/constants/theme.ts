@@ -1,6 +1,9 @@
 /**
- * Paper Trail design tokens. Single postal/paper palette — the brief does not
- * define a distinct dark-mode variant, so both schemes render the same tokens.
+ * Paper Trail design tokens: the one place fonts and colors are defined.
+ * Screens use these (directly, or through ThemedText/ThemedView's theme
+ * colors), never raw hex values or font names. Single paper palette — the
+ * brief does not define a distinct dark-mode variant, so both schemes render
+ * the same tokens.
  */
 
 import '@/global.css';
@@ -10,13 +13,40 @@ import { Platform } from 'react-native';
 export const PaperColors = {
   paper: '#EFE6D3',
   paperDark: '#E2D5B8',
+  cream: '#FBF6EA',
+  creamDark: '#F6EEDC',
   ink: '#2C3A4A',
+  // Muted text (secondary lines, captions, timestamps). 5.9:1 on paper,
+  // 5.0:1 on paperDark.
+  mutedText: '#5C5648',
+  // The app's accent: active tab indicator, primary buttons (white text,
+  // 5.7:1), text links (4.5:1 on paper). See Colors.accent below.
+  gold: '#8C5E12',
+  // Darker gold for small text on cards / paperDark, where gold is only
+  // 3.88:1. The closest darker shade of gold (same hue and saturation)
+  // that reaches 4.5:1 on paperDark: 4.50:1 there, 5.28:1 on paper. Gold
+  // itself stays for buttons, the tab bar indicator and large text.
+  goldText: '#7F5510',
+  goldLight: '#F0D9A0',
+  white: '#FFFFFF',
+  // Postal red is NOT a general accent. Keep it to: unread count badges,
+  // the red landing ring, "Block" links, "Delete account", the red ink pen
+  // color, and the flight card's "flown so far" trail (+ its legend
+  // swatch). Error messages use errorText below.
   postalRed: '#B5432E',
+  // Darker postal red for small error text only. Same hue as postalRed;
+  // the closest shade that reaches 4.5:1 on both backgrounds: 5.30:1 on
+  // paper and 4.52:1 on paperDark. #B5432E stays for the graphics and
+  // links listed above.
+  errorText: '#A13C29',
   sky: '#7FA6C4',
   rain: '#56707D',
+  // Graphics only (route dots, tree fill, hairlines, placeholders) -- too
+  // light for text; text uses mutedText.
   pencil: '#9C9280',
-  // Thermal (warm updraft) marker. Kept distinct from postalRed, which on the
-  // flight card means only "flown so far". 3.88:1 against paperDark.
+  // Thermal (warm updraft) marker on the flight card. Same hue as gold;
+  // kept distinct from the red "flown so far" trail by color *and* shape
+  // (a chevron). 3.88:1 against paperDark.
   updraft: '#8C5E12',
 } as const;
 
@@ -26,16 +56,26 @@ export const Colors = {
     background: PaperColors.paper,
     backgroundElement: PaperColors.paperDark,
     backgroundSelected: PaperColors.sky,
-    textSecondary: PaperColors.pencil,
-    accent: PaperColors.postalRed,
+    textSecondary: PaperColors.mutedText,
+    accent: PaperColors.gold,
+    // Small gold text on cards (backgroundElement / paperDark).
+    accentOnCard: PaperColors.goldText,
+    onAccent: PaperColors.white,
+    // Error messages (small text).
+    error: PaperColors.errorText,
   },
   dark: {
     text: PaperColors.ink,
     background: PaperColors.paper,
     backgroundElement: PaperColors.paperDark,
     backgroundSelected: PaperColors.sky,
-    textSecondary: PaperColors.pencil,
-    accent: PaperColors.postalRed,
+    textSecondary: PaperColors.mutedText,
+    accent: PaperColors.gold,
+    // Small gold text on cards (backgroundElement / paperDark).
+    accentOnCard: PaperColors.goldText,
+    onAccent: PaperColors.white,
+    // Error messages (small text).
+    error: PaperColors.errorText,
   },
 } as const;
 
@@ -43,8 +83,11 @@ export type ThemeColor = keyof typeof Colors.light & keyof typeof Colors.dark;
 
 // Family names as registered by @expo-google-fonts/* via useFonts() in the
 // root layout — same name works across iOS, Android, and web.
+//   display: headings, large titles, big numbers (Fraunces Bold).
+//   body / bodyBold: everything else -- body text, labels, times, buttons,
+//   message text (Courier Prime).
 export const Fonts = {
-  display: 'SpecialElite_400Regular',
+  display: 'Fraunces_700Bold',
   body: 'CourierPrime_400Regular',
   bodyBold: 'CourierPrime_700Bold',
 } as const;

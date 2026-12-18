@@ -84,13 +84,17 @@ export default function SettingsScreen() {
                     the server still refuses anyone not on dev_testers. */}
                 {__DEV__ ? (
                   <Pressable onPress={() => router.push('/settings/city')} hitSlop={8}>
-                    <ThemedText type="link">Change anyway (dev testers only)</ThemedText>
+                    <ThemedText type="link" themeColor="accentOnCard">
+                      Change anyway (dev testers only)
+                    </ThemedText>
                   </Pressable>
                 ) : null}
               </>
             ) : (
               <Pressable onPress={() => router.push('/settings/city')} hitSlop={8}>
-                <ThemedText type="link">Change</ThemedText>
+                <ThemedText type="link" themeColor="accentOnCard">
+                  Change
+                </ThemedText>
               </Pressable>
             )}
           </ThemedView>
@@ -130,7 +134,7 @@ export default function SettingsScreen() {
           </ThemedView>
 
           {error ? (
-            <ThemedText type="small" themeColor="accent">
+            <ThemedText type="small" themeColor="error">
               {error}
             </ThemedText>
           ) : null}

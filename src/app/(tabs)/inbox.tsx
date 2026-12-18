@@ -63,7 +63,7 @@ export default function InboxScreen() {
         </ThemedText>
 
         {error ? (
-          <ThemedText type="small" themeColor="accent">
+          <ThemedText type="small" themeColor="error">
             {error}
           </ThemedText>
         ) : null}
@@ -106,7 +106,7 @@ function InboxRow({ entry, now }: { entry: InboxEntry; now: number }) {
               {direction === 'sent' ? 'To ' : 'From '}
               {label}
             </ThemedText>
-            <ThemedText type="smallBold" themeColor={landed ? 'textSecondary' : 'accent'}>
+            <ThemedText type="smallBold" themeColor={landed ? 'textSecondary' : 'accentOnCard'}>
               {landed ? 'Landed' : 'In flight'}
             </ThemedText>
           </ThemedView>

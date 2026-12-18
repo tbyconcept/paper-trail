@@ -60,7 +60,7 @@ export default function VerifyScreen() {
         />
 
         {error ? (
-          <ThemedText type="small" themeColor="accent">
+          <ThemedText type="small" themeColor="error">
             {error}
           </ThemedText>
         ) : null}
@@ -72,7 +72,7 @@ export default function VerifyScreen() {
             styles.button,
             (pressed || verifying) && styles.buttonDisabled,
           ]}>
-          <ThemedText type="smallBold" themeColor="background">
+          <ThemedText type="smallBold" themeColor="onAccent">
             {verifying ? 'Verifying…' : 'Verify'}
           </ThemedText>
         </Pressable>
@@ -108,7 +108,7 @@ const styles = StyleSheet.create({
     backgroundColor: PaperColors.paperDark,
   },
   button: {
-    backgroundColor: PaperColors.postalRed,
+    backgroundColor: PaperColors.gold,
     borderRadius: Spacing.three,
     paddingVertical: Spacing.three,
     alignItems: 'center',

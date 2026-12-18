@@ -426,7 +426,9 @@ export default function FlightCanvasImpl({
                 </Path>
               ))}
 
-              {/* Solid trail flown so far */}
+              {/* Solid trail flown so far. Stays postal red (not the gold
+                  accent): the updraft chevron is the same gold, and the
+                  trail must not read as an updraft. */}
               <Path
                 path={geometry.path}
                 style="stroke"
