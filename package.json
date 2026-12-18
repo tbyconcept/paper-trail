@@ -49,6 +49,7 @@
     "web": "expo start --web",
     "lint": "expo lint",
     "test:read-markers": "node --test src/lib/read-markers-core.test.mjs",
+    "test:onboarding": "node --test src/lib/onboarding-core.test.mjs",
     "postinstall": "node ./scripts/copy-canvaskit-wasm.js"
   },
   "private": true

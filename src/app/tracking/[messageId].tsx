@@ -29,7 +29,10 @@ type TrackingView = 'message' | 'flight';
 // Persisting those events to flight_events / triggering push notifications
 // is step 6.
 export default function TrackingScreen() {
-  const { messageId } = useLocalSearchParams<{ messageId: string }>();
+  // from=onboarding: the practice plane, opened on top of the Inbox, so Done
+  // goes back to the Inbox like the back gesture does.
+  const { messageId, from } = useLocalSearchParams<{ messageId: string; from?: string }>();
+  const leave = () => router.replace(from === 'onboarding' ? '/inbox' : '/');
   const { profile } = useAuth();
   const [message, setMessage] = useState<FlightMessage | null>(null);
   const [otherParty, setOtherParty] = useState<OtherParty | null>(null);
@@ -126,7 +129,8 @@ export default function TrackingScreen() {
   // person's marker/place follow their visibility -- see the PRIVACY note
   // in src/lib/flight-labels.ts.
   const viewerIsSender = !!message && !!profile && message.sender_id === profile.id;
-  const otherName = otherParty?.displayName ?? otherParty?.handle ?? '…';
+  const toSelf = !!message && message.sender_id === message.recipient_id;
+  const otherName = toSelf ? 'yourself' : (otherParty?.displayName ?? otherParty?.handle ?? '…');
   const { start, end } = flightEndpoints(viewerIsSender, otherParty, flightView);
   const summary = flightSummary(viewerIsSender, flightView, flightView ? formatDistance(flightView) : null);
   // Rounded on purpose ("Arrives in about 8 days"): the server adds a fixed
@@ -210,7 +214,7 @@ export default function TrackingScreen() {
       <ThemedView style={styles.container}>
         <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right', 'bottom']}>
           <ThemedText themeColor="error">{loadError}</ThemedText>
-          <Pressable onPress={() => router.replace('/')} hitSlop={12}>
+          <Pressable onPress={leave} hitSlop={12}>
             <ThemedText type="link">Done</ThemedText>
           </Pressable>
         </SafeAreaView>
@@ -237,7 +241,7 @@ export default function TrackingScreen() {
               ? `${landed ? 'Delivered to' : 'In flight to'} ${otherName}`
               : `${landed ? 'Delivered from' : 'In flight from'} ${otherName}`}
           </ThemedText>
-          <Pressable onPress={() => router.replace('/')} hitSlop={12}>
+          <Pressable onPress={leave} hitSlop={12}>
             <ThemedText type="link">Done</ThemedText>
           </Pressable>
         </ThemedView>

@@ -13,6 +13,8 @@ import * as SplashScreen from 'expo-splash-screen';
 
 import { Fonts, PaperColors } from '@/constants/theme';
 import { AuthProvider, useAuth } from '@/lib/auth-context';
+import { OnboardingProvider, useOnboarding } from '@/lib/onboarding';
+import { isProfileComplete } from '@/lib/onboarding-core';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -50,7 +52,9 @@ export default function RootLayout() {
 
   return (
     <AuthProvider>
-      <RootLayoutNav />
+      <OnboardingProvider>
+        <RootLayoutNav />
+      </OnboardingProvider>
     </AuthProvider>
   );
 }
@@ -58,6 +62,7 @@ export default function RootLayout() {
 function RootLayoutNav() {
   const colorScheme = useColorScheme();
   const { session, profile, loading } = useAuth();
+  const { mode } = useOnboarding();
 
   useEffect(() => {
     if (!loading) {
@@ -65,17 +70,35 @@ function RootLayoutNav() {
     }
   }, [loading]);
 
+  // Missing a handle, display name or home city: onboarding. The steps that
+  // save switch the mode to 'live' first, so the flow stays open through the
+  // optional practice plane once the profile is complete; a complete
+  // profile on a fresh start never sees it.
+  const complete = isProfileComplete(
+    profile && {
+      handle: profile.handle,
+      displayName: profile.display_name,
+      hasHomeCity: profile.homeCity !== null,
+    },
+  );
+
   if (loading) {
     return null;
   }
 
-  const hasHandle = !!profile?.handle;
-  const hasHomeCity = !!profile?.homeCity;
+  const onboarding = !!session && (!complete || mode !== 'off');
+  // DEV-ONLY(onboarding-replay): the signed-out steps, replayed signed in.
+  const replay = !!session && mode === 'replay';
 
   return (
     <ThemeProvider value={colorScheme === 'dark' ? darkNavTheme : lightNavTheme}>
+      {/* When the current screen's guard closes, redirectTo picks where to
+          go (without it, Expo Router falls back to the navigator's anchor):
+          signed out -> welcome, incomplete -> onboarding, else the tabs. */}
       <Stack screenOptions={{ headerTitleStyle, headerBackTitle: 'Back' }}>
-        <Stack.Protected guard={!!session && hasHandle && hasHomeCity}>
+        <Stack.Protected
+          guard={!!session && complete}
+          redirectTo={session ? 'onboarding/index' : 'welcome'}>
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen name="compose/[contactId]" options={{ headerShown: false }} />
           <Stack.Screen name="tracking/[messageId]" options={{ headerShown: false }} />
@@ -97,19 +120,22 @@ function RootLayoutNav() {
           <Stack.Screen name="person/[userId]" options={{ title: '' }} />
         </Stack.Protected>
 
-        <Stack.Protected guard={!session}>
+        {/* First run, signed out: welcome, phone, code. */}
+        <Stack.Protected
+          guard={!session || replay}
+          redirectTo={complete ? '(tabs)' : 'onboarding/index'}>
+          <Stack.Screen name="welcome" options={{ headerShown: false }} />
           <Stack.Screen name="phone" options={{ headerShown: false }} />
           <Stack.Screen name="verify" options={{ headerShown: false }} />
         </Stack.Protected>
 
-        <Stack.Protected guard={!!session && !hasHandle}>
-          <Stack.Screen name="handle" options={{ headerShown: false }} />
-        </Stack.Protected>
-
-        {/* After the handle: every user needs a home city, including
-            accounts created before location existed. No skip. */}
-        <Stack.Protected guard={!!session && hasHandle && !hasHomeCity}>
-          <Stack.Screen name="home-city" options={{ headerShown: false }} />
+        {/* First run, signed in: name and handle, home city, first flight.
+            The index screen sends them to the first unfinished step. */}
+        <Stack.Protected guard={onboarding} redirectTo={session ? '(tabs)' : 'welcome'}>
+          <Stack.Screen name="onboarding/index" options={{ headerShown: false }} />
+          <Stack.Screen name="onboarding/profile" options={{ headerShown: false }} />
+          <Stack.Screen name="onboarding/city" options={{ headerShown: false }} />
+          <Stack.Screen name="onboarding/first-flight" options={{ headerShown: false }} />
         </Stack.Protected>
       </Stack>
     </ThemeProvider>

@@ -1,18 +1,22 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, StyleSheet, TextInput } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { StyleSheet, TextInput } from 'react-native';
 
+import { GoldButton, OnboardingFrame, backTo } from '@/components/onboarding-ui';
 import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
 import { Fonts, PaperColors, Spacing } from '@/constants/theme';
+import { useOnboarding } from '@/lib/onboarding';
+import { friendlyAuthError } from '@/lib/onboarding-core';
 import { supabase } from '@/lib/supabase';
 
 function isPlausiblePhone(value: string) {
   return /^\+[1-9]\d{7,14}$/.test(value.trim());
 }
 
+// First-run step 2 (dot 1). Same behavior as before: sends a one-time code
+// by SMS, then opens the code step.
 export default function PhoneScreen() {
+  const { dryRun } = useOnboarding();
   const [phone, setPhone] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -24,64 +28,57 @@ export default function PhoneScreen() {
       return;
     }
     setError(null);
-    setSending(true);
-    const { error: otpError } = await supabase.auth.signInWithOtp({ phone: trimmed });
-    setSending(false);
-    if (otpError) {
-      setError(otpError.message);
-      return;
+    // DEV-ONLY(onboarding-replay): no SMS in a dry run.
+    if (!dryRun) {
+      setSending(true);
+      const { error: otpError } = await supabase.auth.signInWithOtp({ phone: trimmed });
+      setSending(false);
+      if (otpError) {
+        setError(friendlyAuthError('send_code', otpError));
+        return;
+      }
     }
     router.push({ pathname: '/verify', params: { phone: trimmed } });
   }
 
   return (
-    <ThemedView style={styles.container}>
-      <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right', 'bottom']}>
-        <ThemedText type="title">Paper Trail</ThemedText>
-        <ThemedText themeColor="textSecondary">
-          Enter your phone number. We&rsquo;ll text you a code to sign in.
+    <OnboardingFrame step={1} back={backTo('/welcome')}>
+      <ThemedText type="title" accessibilityRole="header">
+        Your phone number
+      </ThemedText>
+      <ThemedText themeColor="textSecondary">We&rsquo;ll text you a code to sign in.</ThemedText>
+
+      <TextInput
+        style={styles.input}
+        placeholder="+1 555 123 4567"
+        placeholderTextColor={PaperColors.pencil}
+        keyboardType="phone-pad"
+        textContentType="telephoneNumber"
+        autoComplete="tel"
+        autoFocus
+        value={phone}
+        onChangeText={setPhone}
+        onSubmitEditing={handleContinue}
+        accessibilityLabel="Phone number, with country code"
+      />
+
+      {error ? (
+        <ThemedText type="small" themeColor="error" accessibilityLiveRegion="polite">
+          {error}
         </ThemedText>
+      ) : null}
 
-        <TextInput
-          style={styles.input}
-          placeholder="+1 555 123 4567"
-          placeholderTextColor={PaperColors.pencil}
-          keyboardType="phone-pad"
-          textContentType="telephoneNumber"
-          autoFocus
-          value={phone}
-          onChangeText={setPhone}
-        />
-
-        {error ? (
-          <ThemedText type="small" themeColor="error">
-            {error}
-          </ThemedText>
-        ) : null}
-
-        <Pressable
-          onPress={handleContinue}
-          disabled={sending}
-          style={({ pressed }) => [styles.button, (pressed || sending) && styles.buttonDisabled]}>
-          <ThemedText type="button" themeColor="onAccent">
-            {sending ? 'Sending code…' : 'Send code'}
-          </ThemedText>
-        </Pressable>
-      </SafeAreaView>
-    </ThemedView>
+      <GoldButton
+        label="Send code"
+        busyLabel="Sending code…"
+        busy={sending}
+        onPress={handleContinue}
+      />
+    </OnboardingFrame>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  safeArea: {
-    flex: 1,
-    justifyContent: 'center',
-    paddingHorizontal: Spacing.four,
-    gap: Spacing.three,
-  },
   input: {
     // Digits are typed here: letterFont has even, lining figures.
     fontFamily: Fonts.letterFont,
@@ -90,14 +87,5 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.three,
     paddingVertical: Spacing.three,
     backgroundColor: PaperColors.paperDark,
-  },
-  button: {
-    backgroundColor: PaperColors.gold,
-    borderRadius: Spacing.three,
-    paddingVertical: Spacing.three,
-    alignItems: 'center',
-  },
-  buttonDisabled: {
-    opacity: 0.6,
   },
 });

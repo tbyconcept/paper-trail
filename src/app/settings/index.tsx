@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -8,6 +8,8 @@ import { ThemedView } from '@/components/themed-view';
 import { PaperColors, Spacing } from '@/constants/theme';
 import { useAuth } from '@/lib/auth-context';
 import { formatCityLine } from '@/lib/geocoding';
+import { fetchSendOptions } from '@/lib/messages';
+import { useOnboarding } from '@/lib/onboarding';
 import {
   SELECTABLE_VISIBILITIES,
   cooldownEndsAt,
@@ -141,11 +143,61 @@ export default function SettingsScreen() {
             </ThemedText>
           ) : null}
 
+          {/* DEV-ONLY(onboarding-replay): stripped from release builds by
+              __DEV__, and shown only to dev testers. */}
+          {__DEV__ ? <DevOnboardingReplay /> : null}
+
           <Pressable onPress={() => signOut()} style={styles.signOut} hitSlop={8}>
             <ThemedText type="link">Sign out</ThemedText>
           </Pressable>
         </ScrollView>
       </SafeAreaView>
+    </ThemedView>
+  );
+}
+
+// ============================================================================
+// DEV-ONLY(onboarding-replay) -- remove with dev_testers.
+// ============================================================================
+// Runs the first-run flow again with this account as a dry run: every step
+// shows, but no SMS is sent, the code isn't checked (you're already signed
+// in), and the name/handle, home city and practice plane are not saved or
+// sent. The handle field still checks availability (a read). "Exit" on any
+// step, or finishing the last one, ends the dry run.
+function DevOnboardingReplay() {
+  const { setMode } = useOnboarding();
+  const [isDevTester, setIsDevTester] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchSendOptions().then(
+      (options) => {
+        if (!cancelled) setIsDevTester(options.devTimeScaleAvailable);
+      },
+      () => {},
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  if (!isDevTester) return null;
+
+  return (
+    <ThemedView style={styles.devPanel}>
+      <ThemedText type="smallBold">DEV ONLY · onboarding</ThemedText>
+      <ThemedText type="small" themeColor="textSecondary">
+        Dry run with this account: no SMS, nothing saved, no plane sent.
+      </ThemedText>
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => {
+          setMode('replay');
+          router.push('/welcome');
+        }}
+        style={({ pressed }) => [styles.devButton, pressed && styles.pressed]}>
+        <ThemedText type="smallBold">Replay onboarding (dry run)</ThemedText>
+      </Pressable>
     </ThemedView>
   );
 }
@@ -201,5 +253,22 @@ const styles = StyleSheet.create({
   signOut: {
     marginTop: Spacing.four,
     alignSelf: 'flex-start',
+  },
+  devPanel: {
+    marginTop: Spacing.four,
+    borderWidth: 2,
+    borderStyle: 'dashed',
+    borderColor: PaperColors.gold,
+    borderRadius: Spacing.two,
+    padding: Spacing.three,
+    gap: Spacing.two,
+  },
+  devButton: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 44,
+    borderRadius: Spacing.two,
+    borderWidth: 1,
+    borderColor: PaperColors.gold,
   },
 });
