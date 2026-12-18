@@ -70,7 +70,9 @@ export default function SettingsScreen() {
   return (
     <ThemedView style={styles.container}>
       <SafeAreaView style={styles.safeArea} edges={['left', 'right', 'bottom']}>
-        <ScrollView contentContainerStyle={styles.content}>
+        <ScrollView
+          contentInsetAdjustmentBehavior="automatic"
+          contentContainerStyle={styles.content}>
           <ThemedText type="subtitle">Home city</ThemedText>
           <ThemedView type="backgroundElement" style={styles.card}>
             <ThemedText type="smallBold">{city ? formatCityLine(city) : 'Not set'}</ThemedText>

@@ -86,7 +86,9 @@ export default function PersonScreen() {
     <ThemedView style={styles.container}>
       <Stack.Screen options={{ title }} />
       <SafeAreaView style={styles.safeArea} edges={['left', 'right', 'bottom']}>
-        <ScrollView contentContainerStyle={styles.content}>
+        <ScrollView
+          contentInsetAdjustmentBehavior="automatic"
+          contentContainerStyle={styles.content}>
           {error ? (
             <ThemedText type="small" themeColor="error">
               {error}
