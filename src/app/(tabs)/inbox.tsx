@@ -2,7 +2,14 @@
 // strip of planes in flight, and one cubby per person (unread first).
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+  type LayoutChangeEvent,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PaperPlane } from '@/components/paper-plane';
@@ -105,7 +112,12 @@ export default function InboxScreen() {
     rows.push(Array.from({ length: COLUMNS }, (_, j) => holes[i + j] ?? null));
   }
 
-  const stripItemWidth = stripWidth > 0 ? (stripWidth - STRIP_GAP) / 2 : undefined;
+  // Two boxes across. Until the strip has been measured, estimate from the
+  // window so a box never sizes itself to its text (and runs wide).
+  const { width: windowWidth } = useWindowDimensions();
+  const stripOuterWidth =
+    stripWidth > 0 ? stripWidth : Math.min(windowWidth, MaxContentWidth) - 2 * SIDE_PADDING;
+  const stripItemWidth = Math.max(0, (stripOuterWidth - STRIP_GAP) / 2);
 
   return (
     <ThemedView style={styles.container}>
@@ -169,7 +181,7 @@ export default function InboxScreen() {
   );
 }
 
-function OnTheWayCard({ entry, now, width }: { entry: InboxEntry; now: number; width?: number }) {
+function OnTheWayCard({ entry, now, width }: { entry: InboxEntry; now: number; width: number }) {
   const name = personLabel(entry.otherParty);
   const eta = formatLandsIn(remainingFlightMs(entry.message, now));
   return (
@@ -184,10 +196,10 @@ function OnTheWayCard({ entry, now, width }: { entry: InboxEntry; now: number; w
       accessibilityLabel={`${entry.direction === 'sent' ? 'To' : 'From'} ${name}, ${eta}`}
       style={({ pressed }) => [
         styles.onTheWay,
-        width ? { width } : null,
+        { width },
         pressed && styles.pressed,
       ]}>
-      <PaperPlane width={30} fill={PaperColors.sky} />
+      <PaperPlane width={30} fill={PaperColors.sky} style={styles.onTheWayIcon} />
       <View style={styles.onTheWayText}>
         <ThemedText style={styles.onTheWayName} numberOfLines={1}>
           {name}
@@ -315,8 +327,15 @@ const styles = StyleSheet.create({
     borderStyle: 'dashed',
     borderColor: inkAlpha(0.55),
   },
+  onTheWayIcon: {
+    flexShrink: 0,
+  },
+  // Takes the rest of the box and shrinks to fit it: the name truncates,
+  // the ETA wraps (up to two lines) instead of running past the edge.
   onTheWayText: {
-    flex: 1,
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: 0,
     minWidth: 0,
   },
   onTheWayName: {
@@ -328,6 +347,7 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.body,
     fontSize: 12,
     lineHeight: 16,
+    flexShrink: 1,
   },
   wall: {
     backgroundColor: PaperColors.paperDark,
