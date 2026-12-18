@@ -1,24 +1,45 @@
-import { Link, useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
-import { FlatList, Pressable, StyleSheet } from 'react-native';
+// Inbox: the "Pigeonholes" wall. A header with counts, an "On the way"
+// strip of planes in flight, and one cubby per person (unread first).
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { PaperPlane } from '@/components/paper-plane';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { BottomTabInset, Spacing, WebTopTabInset } from '@/constants/theme';
+import {
+  BottomTabInset,
+  Fonts,
+  inkAlpha,
+  MaxContentWidth,
+  PaperColors,
+  Spacing,
+  WebTopTabInset,
+} from '@/constants/theme';
 import { useAuth } from '@/lib/auth-context';
-import { formatArrival } from '@/lib/flight-time';
-import { listInboxMessages, type InboxEntry } from '@/lib/messages';
+import { listContacts, type ContactProfile } from '@/lib/contacts';
+import { formatLandsIn } from '@/lib/flight-time';
+import { hasLanded, listInboxMessages, remainingFlightMs, type InboxEntry } from '@/lib/messages';
+import { buildPigeonholes, personLabel, type Pigeonhole } from '@/lib/pigeonholes';
+import { loadReadMessageIds } from '@/lib/read-markers';
 
 // Arrival text is rounded (minutes at the finest), so a slow tick is enough.
 const ARRIVAL_TICK_MS = 15_000;
+const COLUMNS = 3;
+const MIN_ROWS = 3;
+const SIDE_PADDING = 20;
+const STRIP_GAP = 10;
 
 export default function InboxScreen() {
   const { profile } = useAuth();
   const [entries, setEntries] = useState<InboxEntry[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [contacts, setContacts] = useState<ContactProfile[]>([]);
+  const [readIds, setReadIds] = useState<Set<string>>(() => new Set());
+  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  const [stripWidth, setStripWidth] = useState(0);
 
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), ARRIVAL_TICK_MS);
@@ -26,28 +47,32 @@ export default function InboxScreen() {
   }, []);
 
   // Re-fetches on every focus (same as Contacts) rather than subscribing to
-  // live updates -- landing itself only happens when someone has Tracking
-  // open, so a stale-until-refocus snapshot here is already consistent with
-  // how the rest of the app surfaces flight status.
+  // live updates; coming back from the person screen also picks up the
+  // planes just marked read there.
   useFocusEffect(
     useCallback(() => {
       if (!profile) return;
       let cancelled = false;
-      setLoading(true);
-      listInboxMessages(profile.id)
+      setNow(Date.now());
+      Promise.all([
+        listInboxMessages(profile.id),
+        listContacts(profile.id),
+        loadReadMessageIds(profile.id),
+      ])
         .then(
-          (data) => {
-            if (!cancelled) {
-              setEntries(data);
-              setError(null);
-            }
+          ([messages, contactList, read]) => {
+            if (cancelled) return;
+            setEntries(messages);
+            setContacts(contactList);
+            setReadIds(read);
+            setError(null);
           },
           (err) => {
             if (!cancelled) setError(err instanceof Error ? err.message : 'Could not load inbox.');
           },
         )
         .finally(() => {
-          if (!cancelled) setLoading(false);
+          if (!cancelled) setLoaded(true);
         });
       return () => {
         cancelled = true;
@@ -55,74 +80,173 @@ export default function InboxScreen() {
     }, [profile]),
   );
 
+  const holes = useMemo(
+    () => buildPigeonholes(entries, contacts, readIds, now),
+    [entries, contacts, readIds, now],
+  );
+  const inFlight = useMemo(
+    () =>
+      entries
+        .filter((entry) => !hasLanded(entry.message, now))
+        .sort((a, b) => remainingFlightMs(a.message, now) - remainingFlightMs(b.message, now)),
+    [entries, now],
+  );
+  const landedCount = holes.reduce((sum, hole) => sum + hole.unread, 0);
+
+  // Always whole rows, and at least a 3x3 wall.
+  const slots = Math.max(MIN_ROWS * COLUMNS, Math.ceil(holes.length / COLUMNS) * COLUMNS);
+  const rows: (Pigeonhole | null)[][] = [];
+  for (let i = 0; i < slots; i += COLUMNS) {
+    rows.push(Array.from({ length: COLUMNS }, (_, j) => holes[i + j] ?? null));
+  }
+
+  const stripItemWidth = stripWidth > 0 ? (stripWidth - STRIP_GAP) / 2 : undefined;
+
   return (
     <ThemedView style={styles.container}>
       <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
-        <ThemedText type="title" style={styles.title}>
-          Inbox
-        </ThemedText>
-
-        {error ? (
-          <ThemedText type="small" themeColor="error">
-            {error}
+        <ScrollView contentContainerStyle={styles.scrollContent}>
+          <ThemedText style={styles.kicker}>PAPER TRAIL</ThemedText>
+          <ThemedText style={styles.title}>Inbox</ThemedText>
+          <ThemedText style={styles.summary} themeColor="textSecondary">
+            {landedCount} landed · {inFlight.length} on the way
           </ThemedText>
-        ) : null}
 
-        {!loading && entries.length === 0 ? (
-          <ThemedView style={styles.emptyState}>
-            <ThemedText type="default" themeColor="textSecondary" style={styles.centerText}>
-              Nothing in the air yet. Sent and received flights will show up here — in flight and
-              landed.
+          {error ? (
+            <ThemedText type="small" themeColor="error" style={styles.error}>
+              {error}
             </ThemedText>
-          </ThemedView>
-        ) : (
-          <FlatList
-            data={entries}
-            keyExtractor={(entry) => entry.message.id}
-            contentContainerStyle={styles.listContent}
-            renderItem={({ item }) => <InboxRow entry={item} now={now} />}
-            extraData={now}
-          />
-        )}
+          ) : null}
+
+          {inFlight.length > 0 ? (
+            <View style={styles.section}>
+              <ThemedText style={styles.sectionLabel}>ON THE WAY</ThemedText>
+              <View onLayout={(e: LayoutChangeEvent) => setStripWidth(e.nativeEvent.layout.width)}>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.strip}>
+                  {inFlight.map((entry) => (
+                    <OnTheWayCard
+                      key={entry.message.id}
+                      entry={entry}
+                      now={now}
+                      width={stripItemWidth}
+                    />
+                  ))}
+                </ScrollView>
+              </View>
+            </View>
+          ) : null}
+
+          <View style={[styles.section, styles.wall]}>
+            {rows.map((row, i) => (
+              <View key={i} style={styles.wallRow}>
+                {row.map((hole, j) =>
+                  hole ? (
+                    <Cubby key={hole.person.id} hole={hole} />
+                  ) : (
+                    <EmptyCubby key={`empty-${j}`} />
+                  ),
+                )}
+              </View>
+            ))}
+          </View>
+
+          {loaded && !error && holes.length === 0 ? (
+            <ThemedText type="small" themeColor="textSecondary" style={styles.emptyNote}>
+              Add contacts or send a plane, and each person gets a pigeonhole here.
+            </ThemedText>
+          ) : null}
+        </ScrollView>
       </SafeAreaView>
     </ThemedView>
   );
 }
 
-function InboxRow({ entry, now }: { entry: InboxEntry; now: number }) {
-  const { message, direction, otherParty } = entry;
-  const landed = message.status === 'landed';
-  const remainingMs = new Date(message.departed_at).getTime() + message.duration_ms - now;
-  const label = otherParty.displayName ?? otherParty.handle ?? '…';
-  const timestamp = landed && message.landed_at ? message.landed_at : message.departed_at;
-  const preview = message.content_type === 'typed' ? message.content_text : 'Handwritten note';
-
+function OnTheWayCard({ entry, now, width }: { entry: InboxEntry; now: number; width?: number }) {
+  const name = personLabel(entry.otherParty);
+  const eta = formatLandsIn(remainingFlightMs(entry.message, now));
   return (
-    <Link href={{ pathname: '/tracking/[messageId]', params: { messageId: message.id } }} asChild>
-      <Pressable style={({ pressed }) => [pressed && styles.pressed]}>
-        <ThemedView type="backgroundElement" style={styles.row}>
-          <ThemedView style={styles.rowHeader}>
-            <ThemedText type="default">
-              {direction === 'sent' ? 'To ' : 'From '}
-              {label}
-            </ThemedText>
-            <ThemedText type="smallBold" themeColor={landed ? 'textSecondary' : 'accentOnCard'}>
-              {landed ? 'Landed' : 'In flight'}
-            </ThemedText>
-          </ThemedView>
-          {preview ? (
-            <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
-              {preview}
-            </ThemedText>
-          ) : null}
-          <ThemedText type="small" themeColor="textSecondary">
-            {landed
-              ? new Date(timestamp).toLocaleString()
-              : `${formatArrival(remainingMs)} · sent ${new Date(timestamp).toLocaleString()}`}
-          </ThemedText>
-        </ThemedView>
-      </Pressable>
-    </Link>
+    <Pressable
+      accessibilityRole="button"
+      onPress={() =>
+        router.push({
+          pathname: '/tracking/[messageId]',
+          params: { messageId: entry.message.id },
+        })
+      }
+      accessibilityLabel={`${entry.direction === 'sent' ? 'To' : 'From'} ${name}, ${eta}`}
+      style={({ pressed }) => [
+        styles.onTheWay,
+        width ? { width } : null,
+        pressed && styles.pressed,
+      ]}>
+      <PaperPlane width={30} fill={PaperColors.sky} />
+      <View style={styles.onTheWayText}>
+        <ThemedText style={styles.onTheWayName} numberOfLines={1}>
+          {name}
+        </ThemedText>
+        <ThemedText style={styles.onTheWayEta} themeColor="textSecondary" numberOfLines={2}>
+          {eta}
+        </ThemedText>
+      </View>
+    </Pressable>
+  );
+}
+
+function Cubby({ hole }: { hole: Pigeonhole }) {
+  const name = personLabel(hole.person);
+  const planes = Math.min(hole.unread, 2);
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={hole.unread > 0 ? `${name}, ${hole.unread} unread` : name}
+      onPress={() =>
+        router.push({
+          pathname: '/person/[userId]',
+          params: { userId: hole.person.id, name },
+        })
+      }
+      style={({ pressed }) => [styles.cubby, pressed && styles.pressed]}>
+      {planes >= 2 ? (
+        <PaperPlane
+          width={48}
+          fill={PaperColors.creamDeep}
+          stroke={PaperColors.ink}
+          style={[styles.plane, styles.planeBack]}
+        />
+      ) : null}
+      {planes >= 1 ? (
+        <PaperPlane
+          width={48}
+          fill={PaperColors.cream}
+          stroke={PaperColors.ink}
+          style={[styles.plane, styles.planeFront]}
+        />
+      ) : null}
+      {hole.unread > 0 ? (
+        <View style={styles.badge}>
+          <ThemedText style={styles.badgeText}>{hole.unread}</ThemedText>
+        </View>
+      ) : null}
+      <View style={styles.namePlate}>
+        <ThemedText style={styles.name} numberOfLines={1}>
+          {name}
+        </ThemedText>
+      </View>
+    </Pressable>
+  );
+}
+
+function EmptyCubby() {
+  return (
+    <View
+      style={[styles.cubby, styles.cubbyEmpty]}
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants">
+      <View style={styles.namePlate} />
+    </View>
   );
 }
 
@@ -132,37 +256,171 @@ const styles = StyleSheet.create({
   },
   safeArea: {
     flex: 1,
-    paddingHorizontal: Spacing.four,
   },
-  title: {
+  scrollContent: {
+    width: '100%',
+    maxWidth: MaxContentWidth,
+    alignSelf: 'center',
+    paddingHorizontal: SIDE_PADDING,
     paddingTop: Spacing.three + WebTopTabInset,
-    paddingBottom: Spacing.two,
-  },
-  listContent: {
-    gap: Spacing.two,
     paddingBottom: BottomTabInset + Spacing.four,
   },
-  row: {
-    padding: Spacing.three,
-    borderRadius: Spacing.two,
-    gap: Spacing.half,
+  kicker: {
+    fontFamily: Fonts.bodyBold,
+    fontSize: 12,
+    lineHeight: 16,
+    letterSpacing: 12 * 0.16,
+    color: PaperColors.mutedText,
   },
-  rowHeader: {
+  title: {
+    fontFamily: Fonts.display,
+    fontSize: 46,
+    lineHeight: 54,
+    marginTop: Spacing.one,
+  },
+  summary: {
+    fontFamily: Fonts.body,
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  error: {
+    marginTop: Spacing.two,
+  },
+  section: {
+    marginTop: Spacing.four,
+  },
+  sectionLabel: {
+    fontFamily: Fonts.bodyBold,
+    fontSize: 12,
+    lineHeight: 16,
+    letterSpacing: 12 * 0.12,
+    color: PaperColors.mutedText,
+    marginBottom: Spacing.two,
+  },
+  strip: {
+    gap: STRIP_GAP,
+  },
+  onTheWay: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 10,
+    padding: 10,
+    borderRadius: 6,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: inkAlpha(0.55),
+  },
+  onTheWayText: {
+    flex: 1,
+    minWidth: 0,
+  },
+  onTheWayName: {
+    fontFamily: Fonts.bodyBold,
+    fontSize: 14,
+    lineHeight: 18,
+  },
+  onTheWayEta: {
+    fontFamily: Fonts.body,
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  wall: {
+    backgroundColor: PaperColors.paperDark,
+    borderWidth: 2,
+    borderColor: PaperColors.ink,
+    borderRadius: 6,
+    padding: 10,
+    gap: 8,
+  },
+  wallRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  cubby: {
+    flex: 1,
+    height: 124,
+    borderRadius: 3,
+    backgroundColor: PaperColors.cubby,
+    // Recessed: shade falling from the top edge, light catching the bottom
+    // lip. boxShadow (inset included) is supported on web and on native
+    // with the New Architecture.
+    boxShadow: [
+      {
+        offsetX: 0,
+        offsetY: 6,
+        blurRadius: 8,
+        spreadDistance: -2,
+        color: inkAlpha(0.35),
+        inset: true,
+      },
+      {
+        offsetX: 0,
+        offsetY: -1,
+        blurRadius: 0,
+        color: 'rgba(255, 255, 255, 0.5)',
+        inset: true,
+      },
+    ],
+  },
+  cubbyEmpty: {
+    opacity: 0.45,
+  },
+  plane: {
+    position: 'absolute',
+  },
+  // The first (newest) plane sits in front; the second peeks out behind it.
+  planeFront: {
+    top: -2,
+    left: 8,
+    transform: [{ rotate: '-10deg' }],
+  },
+  planeBack: {
+    top: 6,
+    left: 26,
+    transform: [{ rotate: '8deg' }],
+  },
+  badge: {
+    position: 'absolute',
+    top: 6,
+    right: 6,
+    minWidth: 22,
+    height: 22,
+    paddingHorizontal: 6,
+    borderRadius: 11,
+    backgroundColor: PaperColors.postalRed,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  badgeText: {
+    fontFamily: Fonts.bodyBold,
+    fontSize: 13,
+    lineHeight: 16,
+    color: PaperColors.white,
+  },
+  namePlate: {
+    position: 'absolute',
+    left: 6,
+    right: 6,
+    bottom: 6,
+    height: 30,
+    borderRadius: 2,
+    borderWidth: 1,
+    borderColor: inkAlpha(0.4),
+    backgroundColor: PaperColors.creamDark,
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+  },
+  name: {
+    fontFamily: Fonts.bodyBold,
+    fontSize: 13,
+    lineHeight: 16,
+    textAlign: 'center',
+  },
+  emptyNote: {
+    marginTop: Spacing.three,
+    textAlign: 'center',
   },
   pressed: {
     opacity: 0.7,
-  },
-  emptyState: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingBottom: BottomTabInset + Spacing.four,
-    paddingHorizontal: Spacing.four,
-  },
-  centerText: {
-    textAlign: 'center',
   },
 });

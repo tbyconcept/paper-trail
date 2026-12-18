@@ -32,3 +32,10 @@ export function formatArrival(remainingMs: number): string {
   return `Arrives in ${formatApproxDuration(remainingMs)}`;
 }
 
+
+// The Inbox "On the way" strip's lowercase variant: "lands in about 5
+// hours", "landing now".
+export function formatLandsIn(remainingMs: number): string {
+  if (remainingMs <= 0) return 'landing now';
+  return `lands in ${formatApproxDuration(remainingMs)}`;
+}
