@@ -196,7 +196,7 @@ const styles = StyleSheet.create({
     backgroundColor: PaperColors.postalRed,
   },
   blockLink: {
-    color: PaperColors.postalRed,
+    color: PaperColors.errorText,
   },
   pressed: {
     opacity: 0.7,
