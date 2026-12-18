@@ -103,7 +103,7 @@ export function CityPicker({ onSaved }: { onSaved: () => void | Promise<void> })
       />
 
       {error ? (
-        <ThemedText type="small" themeColor="accent">
+        <ThemedText type="small" themeColor="error">
           {error}
         </ThemedText>
       ) : null}

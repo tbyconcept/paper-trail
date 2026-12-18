@@ -64,7 +64,7 @@ function DevSendLimitReset() {
         </ThemedText>
       </Pressable>
       {error ? (
-        <ThemedText type="small" themeColor="accent">
+        <ThemedText type="small" themeColor="error">
           {error}
         </ThemedText>
       ) : null}

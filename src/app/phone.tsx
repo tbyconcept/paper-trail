@@ -54,7 +54,7 @@ export default function PhoneScreen() {
         />
 
         {error ? (
-          <ThemedText type="small" themeColor="accent">
+          <ThemedText type="small" themeColor="error">
             {error}
           </ThemedText>
         ) : null}

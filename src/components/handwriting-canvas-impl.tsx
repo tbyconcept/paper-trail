@@ -117,7 +117,7 @@ export default function HandwritingCanvasImpl({
       <ThemedView type="backgroundElement" style={styles.container}>
         <View style={styles.toolbar}>
           <Pressable onPress={handleClear} disabled={!hasContent} hitSlop={12}>
-            <ThemedText type="link" themeColor={hasContent ? 'accent' : 'textSecondary'}>
+            <ThemedText type="link" themeColor={hasContent ? 'accentOnCard' : 'textSecondary'}>
               Clear
             </ThemedText>
           </Pressable>

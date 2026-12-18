@@ -12,7 +12,12 @@ export default function AppTabs() {
     <NativeTabs
       backgroundColor={colors.background}
       indicatorColor={colors.backgroundElement}
-      labelStyle={{ selected: { color: colors.text } }}>
+      // Active tab: gold label and icon. (iOS's native tab bar can't draw
+      // the 3px indicator bar the web tab bar has.) Unselected tabs keep
+      // the system defaults.
+      tintColor={colors.accent}
+      iconColor={{ selected: colors.accent }}
+      labelStyle={{ selected: { color: colors.accent } }}>
       <NativeTabs.Trigger name="index">
         <NativeTabs.Trigger.Label>Contacts</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf="person.2.fill" md="people" />

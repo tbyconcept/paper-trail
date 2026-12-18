@@ -22,11 +22,17 @@ export const PaperColors = {
   // The app's accent: active tab indicator, primary buttons (white text,
   // 5.7:1), text links (4.5:1 on paper). See Colors.accent below.
   gold: '#8C5E12',
+  // Darker gold for small text on cards / paperDark, where gold is only
+  // 3.88:1. The closest darker shade of gold (same hue and saturation)
+  // that reaches 4.5:1 on paperDark: 4.50:1 there, 5.28:1 on paper. Gold
+  // itself stays for buttons, the tab bar indicator and large text.
+  goldText: '#7F5510',
   goldLight: '#F0D9A0',
   white: '#FFFFFF',
-  // Postal red is NOT a general accent. Keep it to: unread count badges,
-  // the red landing ring, "Block" links, "Delete account", the red ink pen
-  // color, and the flight card's "flown so far" trail (+ its legend swatch).
+  // Postal red is NOT a general accent. Keep it to: error messages, unread
+  // count badges, the red landing ring, "Block" links, "Delete account", the
+  // red ink pen color, and the flight card's "flown so far" trail (+ its
+  // legend swatch).
   postalRed: '#B5432E',
   sky: '#7FA6C4',
   rain: '#56707D',
@@ -47,7 +53,10 @@ export const Colors = {
     backgroundSelected: PaperColors.sky,
     textSecondary: PaperColors.mutedText,
     accent: PaperColors.gold,
+    // Small gold text on cards (backgroundElement / paperDark).
+    accentOnCard: PaperColors.goldText,
     onAccent: PaperColors.white,
+    error: PaperColors.postalRed,
   },
   dark: {
     text: PaperColors.ink,
@@ -56,7 +65,10 @@ export const Colors = {
     backgroundSelected: PaperColors.sky,
     textSecondary: PaperColors.mutedText,
     accent: PaperColors.gold,
+    // Small gold text on cards (backgroundElement / paperDark).
+    accentOnCard: PaperColors.goldText,
     onAccent: PaperColors.white,
+    error: PaperColors.postalRed,
   },
 } as const;
 
