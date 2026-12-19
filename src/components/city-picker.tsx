@@ -1,6 +1,14 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, FlatList, Linking, Pressable, StyleSheet, TextInput } from 'react-native';
+import {
+  ActivityIndicator,
+  FlatList,
+  Linking,
+  Pressable,
+  StyleSheet,
+  TextInput,
+} from 'react-native';
 
+import { keyboardListProps } from '@/components/keyboard-scroll-view';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Fonts, PaperColors, Spacing } from '@/constants/theme';
@@ -150,7 +158,9 @@ export function CityPicker({
         <FlatList
           data={results}
           keyExtractor={(item) => String(item.geonameId)}
-          keyboardShouldPersistTaps="handled"
+          // Results below the keyboard can be scrolled into view; a drag
+          // dismisses the keyboard; a tap on a city works the first time.
+          {...keyboardListProps}
           style={styles.list}
           ListEmptyComponent={
             searching ? (

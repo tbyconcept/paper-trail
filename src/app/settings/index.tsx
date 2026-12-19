@@ -308,6 +308,17 @@ function AccountCard({ onSignOut }: { onSignOut: () => Promise<void> | void }) {
       ) : (
         <SettingsRow title="Sign out" tone="gold" onPress={() => setConfirming(true)} />
       )}
+      {confirming ? null : (
+        <>
+          <RowDivider />
+          <SettingsRow
+            title="Delete account"
+            tone="red"
+            chevron
+            onPress={() => router.push('/settings/delete-account')}
+          />
+        </>
+      )}
     </SettingsSection>
   );
 }

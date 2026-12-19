@@ -2,11 +2,17 @@
 // Everything here uses what the client can already read or call -- no
 // new server functions.
 import {
+  appKeysForUser,
+  deleteAccountFailureFromCode,
   serverDayKey,
   planesToday,
+  type DeleteAccountFailure,
   type PlanesToday,
   type SendLimitRow,
 } from '@/lib/settings-core';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { FunctionsFetchError, FunctionsHttpError } from '@supabase/supabase-js';
+
 import { supabase } from '@/lib/supabase';
 
 // The caller's own send_limits row for today (RLS: "users can view their
@@ -64,4 +70,55 @@ export async function saveDisplayName(userId: string, displayName: string): Prom
     .update({ display_name: displayName.trim() })
     .eq('id', userId);
   if (error) throw error;
+}
+
+export class DeleteAccountError extends Error {
+  constructor(readonly failure: DeleteAccountFailure) {
+    super('Could not delete the account');
+    this.name = 'DeleteAccountError';
+  }
+}
+
+// Deletes the signed-in user's account through the delete-account Edge
+// Function (supabase/functions/delete-account), which works out who to
+// delete from this session's token -- nothing else is sent. On success,
+// clears what this device keeps for the user (the app's own AsyncStorage
+// keys, e.g. the read markers, then the saved sign-in); the auth listener
+// then drops the in-memory profile and sends the app to Welcome.
+//
+// dryRun (DEV-ONLY onboarding replay): never calls the function and
+// changes nothing; returns 'dry_run'. Throws DeleteAccountError.
+export async function deleteMyAccount(
+  userId: string,
+  { dryRun }: { dryRun: boolean },
+): Promise<'deleted' | 'dry_run'> {
+  if (dryRun) return 'dry_run';
+  const { data, error } = await supabase.functions.invoke<{ ok: boolean }>('delete-account', {
+    method: 'POST',
+  });
+  if (error) {
+    if (error instanceof FunctionsFetchError) throw new DeleteAccountError('network');
+    if (error instanceof FunctionsHttpError) {
+      let code: unknown;
+      try {
+        code = ((await (error.context as Response).json()) as { error?: unknown }).error;
+      } catch {
+        code = undefined;
+      }
+      throw new DeleteAccountError(deleteAccountFailureFromCode(code));
+    }
+    throw new DeleteAccountError('unknown');
+  }
+  if (!data?.ok) throw new DeleteAccountError('unknown');
+
+  await forgetLocalData(userId).catch(() => {});
+  // The server session is gone with the user, so only clear this device
+  // (removes the saved sign-in from storage).
+  await supabase.auth.signOut({ scope: 'local' });
+  return 'deleted';
+}
+
+async function forgetLocalData(userId: string): Promise<void> {
+  const keys = appKeysForUser(await AsyncStorage.getAllKeys(), userId);
+  if (keys.length) await AsyncStorage.multiRemove(keys);
 }
