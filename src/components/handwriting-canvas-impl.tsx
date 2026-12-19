@@ -1,4 +1,4 @@
-import { Canvas, Path, useCanvasSize } from '@shopify/react-native-skia';
+import { Canvas } from '@shopify/react-native-skia';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import {
@@ -13,13 +13,15 @@ import {
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { PaperColors, Spacing } from '@/constants/theme';
+import { PAPER_COLORS, type DrawnPaper, type DrawnPen } from '@/lib/stationery-core';
 
 import {
-  buildStrokePath,
   type CapturedPoint,
   type CapturedStroke,
   type StrokeDocument,
 } from './handwriting-stroke-path';
+import { buildPenPath, PaperRules, PenStrokes } from './letter-skia';
+import { useLayoutSize } from './use-layout-size';
 
 // See flight-canvas-impl.tsx's header comment -- same rule applies here:
 // this module must only be reached after Skia is ready (native: always;
@@ -32,6 +34,10 @@ export type { CapturedPoint, CapturedStroke, StrokeDocument };
 
 export type HandwritingCanvasProps = {
   penColor?: string;
+  // The letter's pen and paper, shown live while writing (letterLook in
+  // stationery-core). Defaults: Ballpoint on Plain, the look before D6.
+  pen?: DrawnPen | null;
+  paper?: DrawnPaper;
   onChangeStrokes: (strokes: StrokeDocument | null) => void;
 };
 
@@ -39,6 +45,8 @@ type PanEvent =
   | GestureUpdateEvent<PanGestureHandlerEventPayload>
   | GestureStateChangeEvent<PanGestureHandlerEventPayload>;
 
+// t is the clock time here; toDocument() turns it into milliseconds since
+// the letter's first point.
 function toPoint(event: PanEvent): CapturedPoint {
   const stylus = event.stylusData;
   return {
@@ -47,18 +55,38 @@ function toPoint(event: PanEvent): CapturedPoint {
     pressure: stylus?.pressure,
     tiltX: stylus?.tiltX,
     tiltY: stylus?.tiltY,
+    t: Date.now(),
+  };
+}
+
+// The finished document: each point's t made relative to the first point.
+function toDocument(strokes: CapturedStroke[], width: number, height: number): StrokeDocument {
+  const t0 = strokes[0]?.points[0]?.t ?? 0;
+  return {
+    width,
+    height,
+    strokes: strokes.map((stroke) => ({
+      points: stroke.points.map((p) =>
+        p.t === undefined ? p : { ...p, t: Math.max(0, Math.round(p.t - t0)) },
+      ),
+    })),
   };
 }
 
 export default function HandwritingCanvasImpl({
   penColor = PaperColors.ink,
+  pen = 'ballpoint',
+  paper = 'plain',
   onChangeStrokes,
 }: HandwritingCanvasProps) {
-  // Canvas's onLayout isn't supported on Fabric (see Canvas.tsx's own
-  // deprecation warning) -- useCanvasSize() is Skia's replacement, backed
-  // by an imperative .measure() call on the underlying native view rather
-  // than a layout event.
-  const { ref: canvasRef, size } = useCanvasSize();
+  // The drawing area's size, kept current from the wrapping view's layout
+  // events. (Canvas's own onLayout isn't supported on Fabric, and Skia's
+  // useCanvasSize() measures only once, at mount: when Handwrite opened
+  // from Type mode with the keyboard still going down, that first size was
+  // too small and stayed, so lined paper's rules, drawn across it, were
+  // missing.) The rules, Pencil's grain and the saved letter size all use
+  // it.
+  const { size, onLayout } = useLayoutSize();
 
   // strokes/active live in one object so onEnd can commit the just-finished
   // stroke via a functional setState update -- no ref needed to read
@@ -71,7 +99,7 @@ export default function HandwritingCanvasImpl({
 
   useEffect(() => {
     const { strokes } = canvasState;
-    onChangeStrokes(strokes.length > 0 ? { width: size.width, height: size.height, strokes } : null);
+    onChangeStrokes(strokes.length > 0 ? toDocument(strokes, size.width, size.height) : null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canvasState.strokes]);
 
@@ -102,10 +130,13 @@ export default function HandwritingCanvasImpl({
   );
 
   const committedPaths = useMemo(
-    () => canvasState.strokes.map((s) => buildStrokePath(s.points)),
-    [canvasState.strokes],
+    () => canvasState.strokes.map((s) => buildPenPath(s.points, pen)),
+    [canvasState.strokes, pen],
   );
-  const activePath = useMemo(() => buildStrokePath(canvasState.active), [canvasState.active]);
+  const activePath = useMemo(
+    () => buildPenPath(canvasState.active, pen),
+    [canvasState.active, pen],
+  );
   const hasContent = canvasState.strokes.length > 0 || canvasState.active.length > 0;
 
   const handleClear = useCallback(() => {
@@ -114,7 +145,7 @@ export default function HandwritingCanvasImpl({
 
   return (
     <GestureHandlerRootView style={styles.root}>
-      <ThemedView type="backgroundElement" style={styles.container}>
+      <ThemedView style={[styles.container, { backgroundColor: PAPER_COLORS[paper] }]}>
         <View style={styles.toolbar}>
           <Pressable onPress={handleClear} disabled={!hasContent} hitSlop={12}>
             <ThemedText type="link" themeColor={hasContent ? 'accentOnCard' : 'textSecondary'}>
@@ -123,12 +154,20 @@ export default function HandwritingCanvasImpl({
           </Pressable>
         </View>
         <GestureDetector gesture={pan}>
-          <Canvas ref={canvasRef} style={styles.canvas}>
-            {committedPaths.map((path, i) =>
-              path ? <Path key={i} path={path} color={penColor} style="fill" /> : null,
-            )}
-            {activePath ? <Path path={activePath} color={penColor} style="fill" /> : null}
-          </Canvas>
+          <View style={styles.canvas} onLayout={onLayout}>
+            <Canvas style={styles.canvas}>
+              {paper === 'lined' ? (
+                <PaperRules x0={0} x1={size.width} y0={0} y1={size.height} />
+              ) : null}
+              <PenStrokes
+                paths={[...committedPaths, activePath]}
+                pen={pen}
+                inkColor={penColor}
+                width={size.width}
+                height={size.height}
+              />
+            </Canvas>
+          </View>
         </GestureDetector>
       </ThemedView>
     </GestureHandlerRootView>

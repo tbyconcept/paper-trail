@@ -10,19 +10,30 @@ import { appKeysForUser } from './settings-core.ts';
 import {
   DEFAULT_COMPOSE_STYLE,
   FOLD_IDS,
+  INK_COLORS,
   INK_IDS,
+  PAPER_COLORS,
   PAPER_IDS,
+  PENCIL_GRAIN,
+  PENCIL_OPACITY,
   PEN_IDS,
   STATIONERY_IDS,
+  STATIONERY_LABELS,
+  blendOver,
+  composeInk,
+  composeStationery,
+  contrastRatio,
   cosmeticErrorText,
   composeStyleKey,
   cosmeticFailureFromMessage,
   deliveryFor,
   foldOrDefault,
-  inkDrawColor,
   isFoldId,
+  isLocked,
+  letterLook,
   mergeComposeStyle,
   parseComposeStyle,
+  pickerChoices,
   resolveStationery,
   stationeryParams,
   stationeryTier,
@@ -131,15 +142,131 @@ test('send_message parameters', () => {
   );
 });
 
-test('Ink black still draws the app’s ink, so old letters look the same', () => {
+test('letterLook: old letters (Ballpoint, Ink black, Plain) look as before', () => {
   const theme = readFileSync(new URL('../constants/theme.ts', import.meta.url), 'utf8');
-  const appInk = theme.match(/^\s*ink: '(#[0-9A-Fa-f]{6})'/m)[1];
-  assert.equal(inkDrawColor('black'), appInk);
-  assert.equal(inkDrawColor(null), appInk);
-  assert.equal(inkDrawColor(undefined), appInk);
-  assert.equal(inkDrawColor('from_a_newer_app'), appInk);
-  assert.equal(inkDrawColor('postal_red'), '#B5432E');
-  for (const id of INK_IDS) assert.match(inkDrawColor(id), /^#[0-9A-F]{6}$/);
+  const tok = (name) => theme.match(new RegExp(`^\\s*${name}: '(#[0-9A-Fa-f]{6})'`, 'm'))[1];
+  const typed = letterLook({ contentType: 'typed', pen: null, ink: 'black', paper: 'plain' });
+  assert.deepEqual(typed, {
+    pen: null,
+    ink: 'black',
+    inkColor: tok('ink'),
+    paper: 'plain',
+    paperColor: tok('paperDark'),
+    fold: 'dart',
+  });
+  const hand = letterLook({
+    contentType: 'handwritten',
+    pen: 'ballpoint',
+    ink: 'black',
+    paper: 'plain',
+  });
+  assert.equal(hand.pen, 'ballpoint');
+  assert.equal(hand.inkColor, tok('ink'));
+  assert.equal(hand.paperColor, tok('paperDark'));
+});
+
+test('letterLook: unknown or not-yet-drawn ids fall back to the nearest free look', () => {
+  // Missing everything (a sealed letter, or columns this build lacks).
+  assert.deepEqual(letterLook({ contentType: 'handwritten' }), {
+    pen: 'ballpoint',
+    ink: 'black',
+    inkColor: INK_COLORS.black,
+    paper: 'plain',
+    paperColor: PAPER_COLORS.plain,
+    fold: 'dart',
+  });
+  for (const pen of ['fountain', 'brush', 'marker', 'dip', 'quill', '', null, '__proto__']) {
+    assert.equal(letterLook({ contentType: 'handwritten', pen }).pen, 'ballpoint', String(pen));
+  }
+  for (const ink of ['marbled', 'pinstripe', 'chevron', 'wave', 'gold_leaf', null, 'toString']) {
+    assert.equal(letterLook({ contentType: 'typed', ink }).ink, 'black', String(ink));
+    // ...and graphite when the pen is Pencil.
+    assert.equal(letterLook({ contentType: 'handwritten', pen: 'pencil', ink }).ink, 'graphite');
+  }
+  for (const paper of ['kraft', 'graph', 'vellum', 'pastel_rose', 'papyrus', null]) {
+    assert.equal(letterLook({ contentType: 'typed', paper }).paper, 'plain', String(paper));
+  }
+  assert.equal(letterLook({ contentType: 'typed', fold: 'jet' }).fold, 'dart');
+  // Free looks are kept.
+  const lined = letterLook({
+    contentType: 'typed',
+    ink: 'postal_red',
+    paper: 'lined',
+    fold: 'delta',
+  });
+  assert.deepEqual(
+    [lined.ink, lined.inkColor, lined.paper, lined.fold],
+    ['postal_red', INK_COLORS.postal_red, 'lined', 'delta'],
+  );
+  assert.equal(
+    letterLook({ contentType: 'handwritten', pen: 'ballpoint', ink: 'indigo' }).ink,
+    'indigo',
+  );
+});
+
+test('letterLook: Pencil is always graphite, graphite only with Pencil, typed has no pen', () => {
+  assert.equal(
+    letterLook({ contentType: 'handwritten', pen: 'pencil', ink: 'indigo' }).ink,
+    'graphite',
+  );
+  assert.equal(
+    letterLook({ contentType: 'handwritten', pen: 'ballpoint', ink: 'graphite' }).ink,
+    'black',
+  );
+  assert.equal(letterLook({ contentType: 'typed', pen: 'pencil', ink: 'graphite' }).ink, 'black');
+  assert.equal(letterLook({ contentType: 'typed', pen: 'pencil' }).pen, null);
+});
+
+test('free / paid split: names for every id, Shop items locked, graphite not pickable', () => {
+  for (const kind of ['pen', 'ink', 'paper']) {
+    const ids = STATIONERY_IDS[kind];
+    assert.deepEqual(Object.keys(STATIONERY_LABELS[kind]).sort(), [...ids].sort(), kind);
+    for (const id of ids) {
+      assert.equal(isLocked(kind, id), stationeryTier(kind, id) === 'paid', `${kind} ${id}`);
+    }
+  }
+  assert.deepEqual(pickerChoices('pen'), {
+    free: ['ballpoint', 'pencil'],
+    shop: ['fountain', 'brush', 'marker', 'dip'],
+  });
+  assert.deepEqual(pickerChoices('ink'), {
+    free: ['black', 'indigo', 'postal_red'],
+    shop: ['marbled', 'pinstripe', 'chevron', 'wave'],
+  });
+  assert.deepEqual(pickerChoices('paper'), {
+    free: ['plain', 'lined'],
+    shop: ['kraft', 'graph', 'vellum', 'pastel_rose', 'pastel_butter', 'pastel_mint', 'pastel_sky'],
+  });
+  assert.equal(STATIONERY_LABELS.ink.black, 'Ink black');
+  assert.equal(STATIONERY_LABELS.ink.postal_red, 'Postal red');
+  assert.equal(STATIONERY_LABELS.pen.dip, 'Dip pen');
+  assert.equal(isLocked('ink', 'not_an_ink'), true);
+});
+
+test('contrast: every ink on every paper reaches 4.5:1 (Pencil at its faintest)', () => {
+  assert.equal(contrastRatio('#000000', '#FFFFFF').toFixed(1), '21.0');
+  const faintest = PENCIL_OPACITY * (1 - PENCIL_GRAIN);
+  const rows = [];
+  for (const ink of INK_IDS) {
+    for (const paper of PAPER_IDS) {
+      const paperColor = PAPER_COLORS[paper];
+      assert.match(INK_COLORS[ink], /^#[0-9A-F]{6}$/);
+      assert.match(paperColor, /^#[0-9A-F]{6}$/);
+      const drawn =
+        ink === 'graphite' ? blendOver(INK_COLORS.graphite, paperColor, faintest) : INK_COLORS[ink];
+      const ratio = contrastRatio(drawn, paperColor);
+      rows.push([ratio, ink, paper]);
+      assert.ok(ratio >= 4.5, `${ink} on ${paper}: ${ratio.toFixed(2)}:1`);
+    }
+  }
+  rows.sort((a, b) => a[0] - b[0]);
+  console.log(
+    'worst pairs:',
+    rows
+      .slice(0, 5)
+      .map(([r, i, p]) => `${i}/${p} ${r.toFixed(2)}`)
+      .join(', '),
+  );
 });
 
 test('stationery errors map to friendly text, never the raw code', () => {
@@ -185,27 +312,92 @@ test('plane-folds: one drawing per fold, unknown folds draw as dart', () => {
   }
 });
 
+const DEFAULTS = {
+  pen: 'ballpoint',
+  ink: 'black',
+  paper: 'plain',
+  fold: 'dart',
+  delivery: 'standard',
+};
+
 test('saved style: missing or corrupt values give the defaults', () => {
-  for (const raw of [null, undefined, '', 'not json', '{', '[]', '"dart"', '42', 'null']) {
-    assert.deepEqual(parseComposeStyle(raw), DEFAULT_COMPOSE_STYLE, String(raw));
+  assert.deepEqual(DEFAULT_COMPOSE_STYLE, DEFAULTS);
+  for (const raw of [null, undefined, '', 'not json', '{', '[]', '"dart"', '42', 'null', '{}']) {
+    assert.deepEqual(parseComposeStyle(raw), DEFAULTS, String(raw));
   }
-  assert.deepEqual(DEFAULT_COMPOSE_STYLE, { fold: 'dart', delivery: 'standard' });
+  assert.deepEqual(parseComposeStyle('{"pen":7,"ink":[],"paper":{},"fold":7}'), DEFAULTS);
 });
 
-test('saved style: unknown fold becomes dart, delivery read strictly', () => {
-  assert.deepEqual(parseComposeStyle('{"fold":"swallow","delivery":"express"}'), {
+test('saved style: free choices come back as saved', () => {
+  const saved = {
+    pen: 'pencil',
+    ink: 'postal_red',
+    paper: 'lined',
     fold: 'swallow',
     delivery: 'express',
-  });
-  assert.deepEqual(parseComposeStyle('{"fold":"jet","delivery":"express"}'), {
-    fold: 'dart',
-    delivery: 'express',
-  });
-  assert.deepEqual(parseComposeStyle('{"fold":"delta","delivery":"rocket"}'), {
-    fold: 'delta',
+  };
+  assert.deepEqual(parseComposeStyle(JSON.stringify(saved)), saved);
+  assert.deepEqual(
+    parseComposeStyle('{"pen":"ballpoint","ink":"indigo","paper":"plain","fold":"delta"}'),
+    { ...DEFAULTS, ink: 'indigo', fold: 'delta' },
+  );
+});
+
+test('saved style: unknown or locked (Shop) ids fall back to the defaults', () => {
+  assert.deepEqual(
+    parseComposeStyle(
+      '{"pen":"fountain","ink":"marbled","paper":"kraft","fold":"jet","delivery":"rocket"}',
+    ),
+    DEFAULTS,
+  );
+  assert.deepEqual(
+    parseComposeStyle('{"pen":"quill","ink":"gold","paper":"papyrus","fold":"stunt"}'),
+    { ...DEFAULTS, fold: 'stunt' },
+  );
+  assert.equal(parseComposeStyle('{"pen":"__proto__"}').pen, 'ballpoint');
+  assert.equal(parseComposeStyle('{"paper":"pastel_sky"}').paper, 'plain');
+});
+
+test('saved style: Pencil writes in graphite; other pens bring back the last ink', () => {
+  // Pencil with a remembered ink: graphite in Handwrite, the ink in Type.
+  const style = parseComposeStyle('{"pen":"pencil","ink":"indigo"}');
+  assert.equal(composeInk('handwritten', style), 'graphite');
+  assert.equal(composeInk('typed', style), 'indigo');
+  // Switching from Pencil to Ballpoint: the last non-graphite ink returns.
+  assert.equal(composeInk('handwritten', { ...style, pen: 'ballpoint' }), 'indigo');
+  // A saved graphite is not a pickable ink: it becomes Ink black.
+  const graphite = parseComposeStyle('{"pen":"pencil","ink":"graphite"}');
+  assert.equal(graphite.ink, 'black');
+  assert.equal(composeInk('handwritten', graphite), 'graphite');
+  assert.equal(composeInk('handwritten', { ...graphite, pen: 'ballpoint' }), 'black');
+});
+
+test('saved style: what gets sent (typed letters send no pen; Pencil sends graphite)', () => {
+  const style = {
+    pen: 'pencil',
+    ink: 'postal_red',
+    paper: 'lined',
+    fold: 'glider',
     delivery: 'standard',
+  };
+  assert.deepEqual(stationeryParams(composeStationery('handwritten', style)), {
+    p_pen_style: 'pencil',
+    p_ink_color: 'graphite',
+    p_paper_style: 'lined',
+    p_fold: 'glider',
   });
-  assert.deepEqual(parseComposeStyle('{"fold":7}'), DEFAULT_COMPOSE_STYLE);
+  assert.deepEqual(stationeryParams(composeStationery('typed', style)), {
+    p_pen_style: null,
+    p_ink_color: 'postal_red',
+    p_paper_style: 'lined',
+    p_fold: 'glider',
+  });
+  assert.deepEqual(stationeryParams(composeStationery('handwritten', DEFAULT_COMPOSE_STYLE)), {
+    p_pen_style: 'ballpoint',
+    p_ink_color: 'black',
+    p_paper_style: 'plain',
+    p_fold: 'dart',
+  });
 });
 
 test('saved style: Express falls back to Standard once it is no longer allowed', () => {
@@ -215,22 +407,18 @@ test('saved style: Express falls back to Standard once it is no longer allowed',
   assert.equal(deliveryFor('standard', false), 'standard');
 });
 
-test('saved style: saving keeps other keys (room for pen, ink and paper)', () => {
-  const merged = JSON.parse(
-    mergeComposeStyle('{"pen":"brush","fold":"dart"}', { fold: 'stunt', delivery: 'express' }),
-  );
-  assert.deepEqual(merged, { pen: 'brush', fold: 'stunt', delivery: 'express' });
-  assert.deepEqual(JSON.parse(mergeComposeStyle('corrupt', DEFAULT_COMPOSE_STYLE)), {
-    fold: 'dart',
-    delivery: 'standard',
-  });
-  assert.deepEqual(
-    parseComposeStyle(mergeComposeStyle(null, { fold: 'needle', delivery: 'standard' })),
-    {
-      fold: 'needle',
-      delivery: 'standard',
-    },
-  );
+test('saved style: saving writes all five choices and keeps keys it does not know', () => {
+  const style = {
+    pen: 'pencil',
+    ink: 'indigo',
+    paper: 'lined',
+    fold: 'stunt',
+    delivery: 'express',
+  };
+  const merged = JSON.parse(mergeComposeStyle('{"pen":"brush","sticker":"star"}', style));
+  assert.deepEqual(merged, { ...style, sticker: 'star' });
+  assert.deepEqual(JSON.parse(mergeComposeStyle('corrupt', DEFAULT_COMPOSE_STYLE)), DEFAULTS);
+  assert.deepEqual(parseComposeStyle(mergeComposeStyle(null, style)), style);
 });
 
 test('saved style: per-account key, cleared with the account', () => {

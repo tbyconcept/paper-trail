@@ -53,6 +53,7 @@
     "test:settings": "node --test src/lib/settings-core.test.mjs",
     "test:stationery": "node --test src/lib/stationery-core.test.mjs",
     "test:delete-account": "node --test supabase/functions/delete-account/handler.test.mjs",
+    "check:web-compose-paper": "expo export -p web --output-dir dist && node scripts/web-check-compose-paper.js dist",
     "postinstall": "node ./scripts/copy-canvaskit-wasm.js"
   },
   "private": true

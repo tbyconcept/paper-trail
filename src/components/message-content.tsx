@@ -1,33 +1,68 @@
-import { ScrollView, StyleSheet } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { HandwritingReader } from '@/components/handwriting-reader';
+import { LetterPaper } from '@/components/letter-paper';
 import { ThemedText } from '@/components/themed-text';
 import { Fonts, Spacing } from '@/constants/theme';
 import type { FlightMessage } from '@/lib/messages';
-import { inkDrawColor } from '@/lib/stationery-core';
+import { letterLook } from '@/lib/stationery-core';
 
 // The "open the letter" view -- shown in Tracking's flight-canvas slot once
 // a message has landed, in place of the (now static) flight animation.
-// Drawn in the letter's ink: Ink black is the app's ink (#2C3A4A), so
-// letters from before D6 look exactly as they did. Pen and paper styles get
-// their renderers in a later step.
+// Drawn in the letter's pen, ink and paper (letterLook: anything this build
+// can't draw falls back to the nearest free look). Ballpoint, Ink black on
+// Plain is exactly the look from before D6, so older letters are unchanged.
 export function MessageContent({ message }: { message: FlightMessage }) {
-  const ink = inkDrawColor(message.ink_color);
+  const look = letterLook({
+    contentType: message.content_type,
+    pen: message.pen_style,
+    ink: message.ink_color,
+    paper: message.paper_style,
+    fold: message.fold,
+  });
+
   if (message.content_type === 'handwritten' && message.content_strokes) {
-    return <HandwritingReader document={message.content_strokes} penColor={ink} />;
+    return (
+      <View style={[styles.fill, { backgroundColor: look.paperColor }]}>
+        <HandwritingReader
+          document={message.content_strokes}
+          penColor={look.inkColor}
+          pen={look.pen}
+          paper={look.paper}
+        />
+      </View>
+    );
   }
 
   return (
-    <ScrollView contentContainerStyle={styles.textContent}>
-      <ThemedText type="default" style={[styles.text, { color: ink }]}>
-        {message.content_text}
-      </ThemedText>
+    <ScrollView
+      style={{ backgroundColor: look.paperColor }}
+      contentContainerStyle={styles.textScroll}>
+      <LetterPaper
+        paper={look.paper}
+        paperColor={look.paperColor}
+        lineHeight={LINE_HEIGHT}
+        firstLineTop={Spacing.three}
+        style={styles.textContent}>
+        <ThemedText type="default" style={[styles.text, { color: look.inkColor }]}>
+          {message.content_text}
+        </ThemedText>
+      </LetterPaper>
     </ScrollView>
   );
 }
 
+const LINE_HEIGHT = 30;
+
 const styles = StyleSheet.create({
+  fill: {
+    flex: 1,
+  },
+  textScroll: {
+    flexGrow: 1,
+  },
   textContent: {
+    flexGrow: 1,
     padding: Spacing.three,
   },
   // The letter itself: the one place (with Compose's text box) that uses
@@ -35,6 +70,6 @@ const styles = StyleSheet.create({
   text: {
     fontFamily: Fonts.letterFont,
     fontSize: 20,
-    lineHeight: 30,
+    lineHeight: LINE_HEIGHT,
   },
 });
