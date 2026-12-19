@@ -1,4 +1,4 @@
-import { Canvas, useCanvasSize } from '@shopify/react-native-skia';
+import { Canvas } from '@shopify/react-native-skia';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import {
@@ -21,6 +21,7 @@ import {
   type StrokeDocument,
 } from './handwriting-stroke-path';
 import { buildPenPath, PaperRules, PenStrokes } from './letter-skia';
+import { useLayoutSize } from './use-layout-size';
 
 // See flight-canvas-impl.tsx's header comment -- same rule applies here:
 // this module must only be reached after Skia is ready (native: always;
@@ -78,11 +79,14 @@ export default function HandwritingCanvasImpl({
   paper = 'plain',
   onChangeStrokes,
 }: HandwritingCanvasProps) {
-  // Canvas's onLayout isn't supported on Fabric (see Canvas.tsx's own
-  // deprecation warning) -- useCanvasSize() is Skia's replacement, backed
-  // by an imperative .measure() call on the underlying native view rather
-  // than a layout event.
-  const { ref: canvasRef, size } = useCanvasSize();
+  // The drawing area's size, kept current from the wrapping view's layout
+  // events. (Canvas's own onLayout isn't supported on Fabric, and Skia's
+  // useCanvasSize() measures only once, at mount: when Handwrite opened
+  // from Type mode with the keyboard still going down, that first size was
+  // too small and stayed, so lined paper's rules, drawn across it, were
+  // missing.) The rules, Pencil's grain and the saved letter size all use
+  // it.
+  const { size, onLayout } = useLayoutSize();
 
   // strokes/active live in one object so onEnd can commit the just-finished
   // stroke via a functional setState update -- no ref needed to read
@@ -150,18 +154,20 @@ export default function HandwritingCanvasImpl({
           </Pressable>
         </View>
         <GestureDetector gesture={pan}>
-          <Canvas ref={canvasRef} style={styles.canvas}>
-            {paper === 'lined' ? (
-              <PaperRules x0={0} x1={size.width} y0={0} y1={size.height} />
-            ) : null}
-            <PenStrokes
-              paths={[...committedPaths, activePath]}
-              pen={pen}
-              inkColor={penColor}
-              width={size.width}
-              height={size.height}
-            />
-          </Canvas>
+          <View style={styles.canvas} onLayout={onLayout}>
+            <Canvas style={styles.canvas}>
+              {paper === 'lined' ? (
+                <PaperRules x0={0} x1={size.width} y0={0} y1={size.height} />
+              ) : null}
+              <PenStrokes
+                paths={[...committedPaths, activePath]}
+                pen={pen}
+                inkColor={penColor}
+                width={size.width}
+                height={size.height}
+              />
+            </Canvas>
+          </View>
         </GestureDetector>
       </ThemedView>
     </GestureHandlerRootView>

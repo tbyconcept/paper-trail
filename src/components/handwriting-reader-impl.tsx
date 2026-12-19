@@ -1,12 +1,13 @@
-import { Canvas, Group, useCanvasSize } from '@shopify/react-native-skia';
+import { Canvas, Group } from '@shopify/react-native-skia';
 import { useMemo } from 'react';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { PaperColors } from '@/constants/theme';
 import type { DrawnPaper, DrawnPen } from '@/lib/stationery-core';
 
 import { type StrokeDocument } from './handwriting-stroke-path';
 import { buildPenPath, PaperRules, PenStrokes } from './letter-skia';
+import { useLayoutSize } from './use-layout-size';
 
 // See flight-canvas-impl.tsx's header comment -- same rule applies here:
 // this module must only be reached after Skia is ready (native: always;
@@ -30,7 +31,8 @@ export default function HandwritingReaderImpl({
   // Static (read-only) counterpart to HandwritingCanvasImpl -- same
   // stroke geometry and pen look (letter-skia.tsx), no gesture handling,
   // since the document is already finished.
-  const { ref: canvasRef, size } = useCanvasSize();
+  // Kept current from layout events (see handwriting-canvas-impl.tsx).
+  const { size, onLayout } = useLayoutSize();
 
   const paths = useMemo(
     () => document.strokes.map((s) => buildPenPath(s.points, pen)),
@@ -56,28 +58,30 @@ export default function HandwritingReaderImpl({
     : [];
 
   return (
-    <Canvas ref={canvasRef} style={styles.canvas}>
-      <Group transform={transform}>
-        {/* Rules in the letter's own coordinates, so they sit where the
+    <View style={styles.canvas} onLayout={onLayout}>
+      <Canvas style={styles.canvas}>
+        <Group transform={transform}>
+          {/* Rules in the letter's own coordinates, so they sit where the
             writer saw them, carried on across the whole box. */}
-        {paper === 'lined' && fit ? (
-          <PaperRules
-            x0={-fit.offsetX / fit.scale}
-            x1={(size.width - fit.offsetX) / fit.scale}
-            y0={-fit.offsetY / fit.scale}
-            y1={(size.height - fit.offsetY) / fit.scale}
-            strokeWidth={1 / fit.scale}
+          {paper === 'lined' && fit ? (
+            <PaperRules
+              x0={-fit.offsetX / fit.scale}
+              x1={(size.width - fit.offsetX) / fit.scale}
+              y0={-fit.offsetY / fit.scale}
+              y1={(size.height - fit.offsetY) / fit.scale}
+              strokeWidth={1 / fit.scale}
+            />
+          ) : null}
+          <PenStrokes
+            paths={paths}
+            pen={pen}
+            inkColor={penColor}
+            width={document.width}
+            height={document.height}
           />
-        ) : null}
-        <PenStrokes
-          paths={paths}
-          pen={pen}
-          inkColor={penColor}
-          width={document.width}
-          height={document.height}
-        />
-      </Group>
-    </Canvas>
+        </Group>
+      </Canvas>
+    </View>
   );
 }
 
