@@ -123,3 +123,12 @@ export function deleteAccountFailureFromCode(code: unknown): DeleteAccountFailur
     ? code
     : 'unknown';
 }
+
+// The app's own on-device keys for one user: every AsyncStorage key that
+// starts with "paper-trail:" and ends with ":<userId>" (today the read
+// markers; future per-user keys should follow the same pattern). Other
+// users' keys on a shared device, and Supabase's own keys, are left alone.
+export function appKeysForUser(keys: readonly string[], userId: string): string[] {
+  if (!userId) return [];
+  return keys.filter((k) => k.startsWith('paper-trail:') && k.endsWith(`:${userId}`));
+}

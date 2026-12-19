@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
+  appKeysForUser,
   deleteAccountErrorText,
   deleteAccountFailureFromCode,
   deleteConfirmMatches,
@@ -104,4 +105,21 @@ test('delete account errors are friendly; "nothing was deleted" only when the se
   assert.equal(deleteAccountFailureFromCode('delete_failed'), 'delete_failed');
   assert.equal(deleteAccountFailureFromCode('something else'), 'unknown');
   assert.equal(deleteAccountFailureFromCode(undefined), 'unknown');
+});
+
+test('appKeysForUser: only this user’s app keys', () => {
+  const me = 'aaaaaaaa-0000-0000-0000-000000000001';
+  const other = 'bbbbbbbb-0000-0000-0000-000000000002';
+  const keys = [
+    `paper-trail:read-messages:v1:${me}`,
+    `paper-trail:read-messages:v1:${other}`,
+    `paper-trail:something-later:v2:${me}`,
+    'sb-placeholder-auth-token',
+    `other-app:${me}`,
+  ];
+  assert.deepEqual(appKeysForUser(keys, me), [
+    `paper-trail:read-messages:v1:${me}`,
+    `paper-trail:something-later:v2:${me}`,
+  ]);
+  assert.deepEqual(appKeysForUser(keys, ''), []);
 });

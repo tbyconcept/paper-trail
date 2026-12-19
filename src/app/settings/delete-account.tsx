@@ -8,6 +8,7 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Fonts, MaxContentWidth, PaperColors, Spacing } from '@/constants/theme';
 import { useAuth } from '@/lib/auth-context';
+import { useOnboarding } from '@/lib/onboarding';
 import { DeleteAccountError, deleteMyAccount } from '@/lib/settings';
 import { deleteAccountErrorText, deleteConfirmMatches } from '@/lib/settings-core';
 
@@ -24,7 +25,11 @@ const WHAT_GOES = [
 // named by the app), and the app signs out to Welcome.
 export default function DeleteAccountScreen() {
   const { session, profile } = useAuth();
+  // DEV-ONLY(onboarding-replay): in the dry-run replay the button never
+  // calls the function (deleteMyAccount returns 'dry_run').
+  const { dryRun, setMode } = useOnboarding();
   const handle = profile?.handle ?? null;
+  const [dryRunDone, setDryRunDone] = useState(false);
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -34,9 +39,16 @@ export default function DeleteAccountScreen() {
     if (!matches || busy || !session) return;
     setBusy(true);
     setError(null);
+    setDryRunDone(false);
     try {
-      await deleteMyAccount(session.user.id);
+      const result = await deleteMyAccount(session.user.id, { dryRun });
+      if (result === 'dry_run') {
+        setDryRunDone(true);
+        setBusy(false);
+        return;
+      }
       // Signed out: the root layout's guards take over and show Welcome.
+      setMode('off');
     } catch (err) {
       setError(deleteAccountErrorText(err instanceof DeleteAccountError ? err.failure : 'unknown'));
       setBusy(false);
@@ -50,6 +62,16 @@ export default function DeleteAccountScreen() {
           contentInsetAdjustmentBehavior="automatic"
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={styles.content}>
+          {/* DEV-ONLY(onboarding-replay) */}
+          {dryRun ? (
+            <View style={styles.devPanel}>
+              <ThemedText type="smallBold">DEV ONLY · dry run</ThemedText>
+              <ThemedText type="small" themeColor="textSecondary">
+                The onboarding replay is on: the button below won’t delete anything.
+              </ThemedText>
+            </View>
+          ) : null}
+
           <ThemedText style={styles.heading} accessibilityRole="header">
             Delete your account for good?
           </ThemedText>
@@ -98,6 +120,11 @@ export default function DeleteAccountScreen() {
             />
           </View>
 
+          {dryRunDone ? (
+            <ThemedText type="smallBold" accessibilityLiveRegion="polite">
+              Dry run: nothing was deleted and nothing was sent.
+            </ThemedText>
+          ) : null}
           {error ? (
             <ThemedText type="small" themeColor="error" accessibilityLiveRegion="polite">
               {error}
@@ -199,5 +226,13 @@ const styles = StyleSheet.create({
   },
   pressed: {
     opacity: 0.75,
+  },
+  devPanel: {
+    borderWidth: 2,
+    borderStyle: 'dashed',
+    borderColor: PaperColors.gold,
+    borderRadius: Spacing.two,
+    padding: Spacing.three,
+    gap: Spacing.one,
   },
 });
