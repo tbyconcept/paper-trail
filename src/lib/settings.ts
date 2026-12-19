@@ -2,11 +2,16 @@
 // Everything here uses what the client can already read or call -- no
 // new server functions.
 import {
+  deleteAccountFailureFromCode,
   serverDayKey,
   planesToday,
+  type DeleteAccountFailure,
   type PlanesToday,
   type SendLimitRow,
 } from '@/lib/settings-core';
+import { FunctionsFetchError, FunctionsHttpError } from '@supabase/supabase-js';
+
+import { forgetReadMarkers } from '@/lib/read-markers';
 import { supabase } from '@/lib/supabase';
 
 // The caller's own send_limits row for today (RLS: "users can view their
@@ -64,4 +69,40 @@ export async function saveDisplayName(userId: string, displayName: string): Prom
     .update({ display_name: displayName.trim() })
     .eq('id', userId);
   if (error) throw error;
+}
+
+export class DeleteAccountError extends Error {
+  constructor(readonly failure: DeleteAccountFailure) {
+    super('Could not delete the account');
+    this.name = 'DeleteAccountError';
+  }
+}
+
+// Deletes the signed-in user's account through the delete-account Edge
+// Function (supabase/functions/delete-account), which works out who to
+// delete from this session's token -- nothing else is sent. On success,
+// clears this device's read markers and the local session; the auth
+// listener then sends the app to Welcome. Throws DeleteAccountError.
+export async function deleteMyAccount(userId: string): Promise<void> {
+  const { data, error } = await supabase.functions.invoke<{ ok: boolean }>('delete-account', {
+    method: 'POST',
+  });
+  if (error) {
+    if (error instanceof FunctionsFetchError) throw new DeleteAccountError('network');
+    if (error instanceof FunctionsHttpError) {
+      let code: unknown;
+      try {
+        code = ((await (error.context as Response).json()) as { error?: unknown }).error;
+      } catch {
+        code = undefined;
+      }
+      throw new DeleteAccountError(deleteAccountFailureFromCode(code));
+    }
+    throw new DeleteAccountError('unknown');
+  }
+  if (!data?.ok) throw new DeleteAccountError('unknown');
+
+  await forgetReadMarkers(userId).catch(() => {});
+  // The server session is gone with the user, so only clear this device.
+  await supabase.auth.signOut({ scope: 'local' });
 }

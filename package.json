@@ -51,6 +51,7 @@
     "test:read-markers": "node --test src/lib/read-markers-core.test.mjs",
     "test:onboarding": "node --test src/lib/onboarding-core.test.mjs",
     "test:settings": "node --test src/lib/settings-core.test.mjs",
+    "test:delete-account": "node --test supabase/functions/delete-account/handler.test.mjs",
     "postinstall": "node ./scripts/copy-canvaskit-wasm.js"
   },
   "private": true

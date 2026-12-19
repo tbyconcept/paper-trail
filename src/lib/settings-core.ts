@@ -86,3 +86,40 @@ export function friendlySettingsError(
       return 'Couldn’t save that. Try again in a moment.';
   }
 }
+
+// Delete account: the typed confirmation must be the handle exactly (case
+// included). Surrounding spaces and one leading "@" are allowed, since the
+// screen shows the handle as "@handle".
+export function deleteConfirmMatches(typed: string, handle: string | null | undefined): boolean {
+  if (!handle) return false;
+  const value = typed.trim().replace(/^@/, '');
+  return value.length > 0 && value === handle;
+}
+
+// What the delete-account function answers, or what went wrong reaching it.
+export type DeleteAccountFailure =
+  | 'network'
+  | 'not_signed_in'
+  | 'delete_failed'
+  | 'not_configured'
+  | 'unknown';
+
+export function deleteAccountErrorText(failure: DeleteAccountFailure): string {
+  switch (failure) {
+    case 'network':
+      // No promise that nothing was deleted: the request may have reached
+      // the server before the connection dropped.
+      return 'We couldn’t reach Paper Trail. Check your connection and try again.';
+    case 'not_signed_in':
+      return 'Your sign-in has expired. Sign out, sign back in, then try again. Nothing was deleted.';
+    default:
+      return 'We couldn’t delete your account just now. Nothing was deleted. Try again in a moment.';
+  }
+}
+
+// The function's error code (from its JSON answer), as a failure kind.
+export function deleteAccountFailureFromCode(code: unknown): DeleteAccountFailure {
+  return code === 'not_signed_in' || code === 'delete_failed' || code === 'not_configured'
+    ? code
+    : 'unknown';
+}

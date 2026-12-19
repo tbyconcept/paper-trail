@@ -5,6 +5,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
+  deleteAccountErrorText,
+  deleteAccountFailureFromCode,
+  deleteConfirmMatches,
   displayNameProblem,
   friendlySettingsError,
   personLabel,
@@ -76,4 +79,29 @@ test('friendlySettingsError never shows the raw message', () => {
     'We couldn’t reach Paper Trail. Check your connection and try again.',
   );
   assert.ok(!friendlySettingsError('save', raw).includes('permission'));
+});
+
+test('deleteConfirmMatches: the handle exactly', () => {
+  assert.equal(deleteConfirmMatches('pat_lee', 'pat_lee'), true);
+  assert.equal(deleteConfirmMatches('  @pat_lee ', 'pat_lee'), true);
+  assert.equal(deleteConfirmMatches('Pat_lee', 'pat_lee'), false);
+  assert.equal(deleteConfirmMatches('pat_le', 'pat_lee'), false);
+  assert.equal(deleteConfirmMatches('pat_lee2', 'pat_lee'), false);
+  assert.equal(deleteConfirmMatches('@@pat_lee', 'pat_lee'), false);
+  assert.equal(deleteConfirmMatches('', 'pat_lee'), false);
+  assert.equal(deleteConfirmMatches('@', 'pat_lee'), false);
+  assert.equal(deleteConfirmMatches('pat_lee', null), false);
+  assert.equal(deleteConfirmMatches('', ''), false);
+});
+
+test('delete account errors are friendly; "nothing was deleted" only when the server said so', () => {
+  for (const f of ['network', 'not_signed_in', 'delete_failed', 'not_configured', 'unknown']) {
+    const text = deleteAccountErrorText(f);
+    assert.equal(text.includes('Nothing was deleted'), f !== 'network', f);
+    assert.ok(!/delete_failed|not_configured|not_signed_in|error/i.test(text), f);
+  }
+  assert.equal(deleteAccountFailureFromCode('not_signed_in'), 'not_signed_in');
+  assert.equal(deleteAccountFailureFromCode('delete_failed'), 'delete_failed');
+  assert.equal(deleteAccountFailureFromCode('something else'), 'unknown');
+  assert.equal(deleteAccountFailureFromCode(undefined), 'unknown');
 });

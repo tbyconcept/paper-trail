@@ -43,3 +43,8 @@ export async function markMessageRead(userId: string, messageId: string): Promis
   const next = withRead(await AsyncStorage.getItem(keyFor(userId)), messageId);
   if (next) await AsyncStorage.setItem(keyFor(userId), JSON.stringify(next));
 }
+
+// Forget this device's read markers for a user (after deleting the account).
+export async function forgetReadMarkers(userId: string): Promise<void> {
+  await AsyncStorage.removeItem(keyFor(userId));
+}

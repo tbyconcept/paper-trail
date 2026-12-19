@@ -131,6 +131,7 @@ function RootLayoutNav() {
             options={{ title: 'Home city', headerTransparent: false }}
           />
           <Stack.Screen name="settings/blocked" options={{ title: 'Blocked people' }} />
+          <Stack.Screen name="settings/delete-account" options={{ title: 'Delete account' }} />
           <Stack.Screen
             name="settings/name"
             options={{ title: 'Edit name', headerTransparent: false }}
