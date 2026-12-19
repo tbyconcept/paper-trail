@@ -11,6 +11,7 @@ import { useEffect } from 'react';
 import { useColorScheme } from 'react-native';
 import * as SplashScreen from 'expo-splash-screen';
 
+import { backPillOptions, noBackPillOnIOSModal } from '@/components/back-pill';
 import { Fonts, PaperColors } from '@/constants/theme';
 import { AuthProvider, useAuth } from '@/lib/auth-context';
 import { OnboardingProvider, useOnboarding } from '@/lib/onboarding';
@@ -32,9 +33,13 @@ SplashScreen.preventAutoHideAsync();
 // - Screens with fixed (non-scrolling) content at the top (Add contact, Shop,
 //   Home city) opt out with headerTransparent: false, so they are laid out
 //   below an opaque header.
-// headerBackTitle: without it, iOS uses the previous route's name as the back
-// label, which for the tab group is "(tabs)".
-const lightNavTheme = { ...DefaultTheme, colors: { ...DefaultTheme.colors, primary: PaperColors.gold } };
+// Back button: the gold "Back" pill from components/back-pill.tsx, for
+// every pushed screen (backPillOptions; it also keeps headerBackTitle
+// "Back" so no system label ever shows a route name like "(tabs)").
+const lightNavTheme = {
+  ...DefaultTheme,
+  colors: { ...DefaultTheme.colors, primary: PaperColors.gold },
+};
 const darkNavTheme = { ...DarkTheme, colors: { ...DarkTheme.colors, primary: PaperColors.gold } };
 const headerTitleStyle = { fontFamily: Fonts.display, color: PaperColors.ink };
 
@@ -95,7 +100,7 @@ function RootLayoutNav() {
       {/* When the current screen's guard closes, redirectTo picks where to
           go (without it, Expo Router falls back to the navigator's anchor):
           signed out -> welcome, incomplete -> onboarding, else the tabs. */}
-      <Stack screenOptions={{ headerTitleStyle, headerBackTitle: 'Back' }}>
+      <Stack screenOptions={{ headerTitleStyle, ...backPillOptions }}>
         <Stack.Protected
           guard={!!session && complete}
           redirectTo={session ? 'onboarding/index' : 'welcome'}>
@@ -104,16 +109,31 @@ function RootLayoutNav() {
           <Stack.Screen name="tracking/[messageId]" options={{ headerShown: false }} />
           <Stack.Screen
             name="contacts/add"
-            options={{ presentation: 'modal', title: 'Add contact', headerTransparent: false }}
+            options={{
+              presentation: 'modal',
+              title: 'Add contact',
+              headerTransparent: false,
+              ...noBackPillOnIOSModal,
+            }}
           />
           <Stack.Screen
             name="paywall"
-            options={{ presentation: 'modal', title: 'Shop', headerTransparent: false }}
+            options={{
+              presentation: 'modal',
+              title: 'Shop',
+              headerTransparent: false,
+              ...noBackPillOnIOSModal,
+            }}
           />
           <Stack.Screen name="settings/index" options={{ title: 'Settings' }} />
           <Stack.Screen
             name="settings/city"
             options={{ title: 'Home city', headerTransparent: false }}
+          />
+          <Stack.Screen name="settings/blocked" options={{ title: 'Blocked people' }} />
+          <Stack.Screen
+            name="settings/name"
+            options={{ title: 'Edit name', headerTransparent: false }}
           />
           {/* A person's pigeonhole, from the Inbox wall; the screen sets
               its own title (the person's name). */}

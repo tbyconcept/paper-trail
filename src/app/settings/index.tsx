@@ -1,15 +1,16 @@
-import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet } from 'react-native';
+import Constants from 'expo-constants';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
+import { Linking, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { GoldButton, TextLink } from '@/components/onboarding-ui';
+import { CardLink, RowDivider, SettingsRow, SettingsSection } from '@/components/settings-ui';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { PaperColors, Spacing } from '@/constants/theme';
+import { Fonts, MaxContentWidth, PaperColors, Spacing } from '@/constants/theme';
 import { useAuth } from '@/lib/auth-context';
-import { formatCityLine } from '@/lib/geocoding';
-import { fetchSendOptions } from '@/lib/messages';
-import { useOnboarding } from '@/lib/onboarding';
+import { GEOCODING_CREDIT, formatCityLine } from '@/lib/geocoding';
 import {
   SELECTABLE_VISIBILITIES,
   cooldownEndsAt,
@@ -17,6 +18,15 @@ import {
   type HomeCity,
   type LocationVisibility,
 } from '@/lib/location';
+import { fetchSendOptions } from '@/lib/messages';
+import { useOnboarding } from '@/lib/onboarding';
+import { fetchPlanesToday } from '@/lib/settings';
+import {
+  friendlySettingsError,
+  planesLeftText,
+  planesSentText,
+  type PlanesToday,
+} from '@/lib/settings-core';
 
 const VISIBILITY_TITLES: Record<LocationVisibility, string> = {
   hidden: 'Hidden',
@@ -44,7 +54,8 @@ function visibilityDescription(visibility: LocationVisibility, city: HomeCity | 
 }
 
 export default function SettingsScreen() {
-  const { profile, refreshProfile, signOut } = useAuth();
+  const { session, profile, refreshProfile, signOut } = useAuth();
+  const userId = session?.user.id ?? null;
   const [pending, setPending] = useState<LocationVisibility | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Read once on mount: the cooldown is shown in days, not live-updating.
@@ -63,7 +74,7 @@ export default function SettingsScreen() {
       await setLocationVisibility(visibility);
       await refreshProfile();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save — try again.');
+      setError(friendlySettingsError('save', err as Error));
     } finally {
       setPending(null);
     }
@@ -75,9 +86,27 @@ export default function SettingsScreen() {
         <ScrollView
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={styles.content}>
-          <ThemedText type="subtitle">Home city</ThemedText>
-          <ThemedView type="backgroundElement" style={styles.card}>
-            <ThemedText type="smallBold">{city ? formatCityLine(city) : 'Not set'}</ThemedText>
+          {/* 1. Profile */}
+          <SettingsSection label="Profile">
+            <ThemedText style={styles.name} numberOfLines={2}>
+              {profile?.display_name?.trim() || 'No name yet'}
+            </ThemedText>
+            {profile?.handle ? (
+              <ThemedText type="small" themeColor="textSecondary">
+                @{profile.handle}
+              </ThemedText>
+            ) : null}
+            <ThemedText type="small">{city ? formatCityLine(city) : 'No home city yet'}</ThemedText>
+            <CardLink label="Edit name" onPress={() => router.push('/settings/name')} />
+          </SettingsSection>
+
+          {/* 2. Planes today */}
+          {userId ? <PlanesTodayCard userId={userId} /> : null}
+
+          {/* 3. Location and privacy */}
+          <SettingsSection label="Location and privacy">
+            <ThemedText type="smallBold">Home city</ThemedText>
+            <ThemedText type="small">{city ? formatCityLine(city) : 'Not set'}</ThemedText>
             {inCooldown && cooldownEnd ? (
               <>
                 <ThemedText type="small" themeColor="textSecondary">
@@ -87,72 +116,199 @@ export default function SettingsScreen() {
                     set_home_city(). Stripped from release builds by __DEV__;
                     the server still refuses anyone not on dev_testers. */}
                 {__DEV__ ? (
-                  <Pressable onPress={() => router.push('/settings/city')} hitSlop={8}>
-                    <ThemedText type="link" themeColor="accentOnCard">
-                      Change anyway (dev testers only)
-                    </ThemedText>
-                  </Pressable>
+                  <CardLink
+                    label="Change anyway (dev testers only)"
+                    onPress={() => router.push('/settings/city')}
+                  />
                 ) : null}
               </>
             ) : (
-              <Pressable onPress={() => router.push('/settings/city')} hitSlop={8}>
-                <ThemedText type="link" themeColor="accentOnCard">
-                  Change
-                </ThemedText>
-              </Pressable>
+              <CardLink
+                label="Change"
+                accessibilityLabel="Change home city"
+                onPress={() => router.push('/settings/city')}
+              />
             )}
-          </ThemedView>
 
-          <ThemedText type="subtitle">Who can see your location</ThemedText>
-          <ThemedText type="small" themeColor="textSecondary">
-            What people you write to, and people who write to you, can see. Changes apply right
-            away, including to letters already in flight.
-          </ThemedText>
+            <View style={styles.subsection}>
+              <ThemedText type="smallBold" accessibilityRole="header">
+                Who can see your location
+              </ThemedText>
+              <ThemedText type="small" themeColor="textSecondary">
+                What people you write to, and people who write to you, can see. Changes apply right
+                away, including to letters already in flight.
+              </ThemedText>
+            </View>
 
-          <ThemedView accessibilityRole="radiogroup" style={styles.options}>
-            {SELECTABLE_VISIBILITIES.map((visibility) => {
-              const selected = visibility === current;
-              return (
-                <Pressable
-                  key={visibility}
-                  onPress={() => choose(visibility)}
-                  disabled={pending !== null}
-                  accessibilityRole="radio"
-                  accessibilityState={{ checked: selected, disabled: pending !== null }}
-                  style={({ pressed }) => [pressed && styles.pressed]}>
-                  <ThemedView
-                    type={selected ? 'backgroundSelected' : 'backgroundElement'}
-                    style={styles.option}>
-                    <ThemedView style={[styles.radio, selected && styles.radioSelected]} />
-                    <ThemedView style={styles.optionText}>
+            <View accessibilityRole="radiogroup" style={styles.options}>
+              {SELECTABLE_VISIBILITIES.map((visibility) => {
+                const selected = visibility === current;
+                return (
+                  <Pressable
+                    key={visibility}
+                    onPress={() => choose(visibility)}
+                    disabled={pending !== null}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: selected, disabled: pending !== null }}
+                    style={({ pressed }) => [
+                      styles.option,
+                      selected && styles.optionSelected,
+                      pressed && styles.pressed,
+                    ]}>
+                    <View style={[styles.radio, selected && styles.radioSelected]} />
+                    <View style={styles.optionText}>
                       <ThemedText type="smallBold">
                         {VISIBILITY_TITLES[visibility]}
                         {visibility === 'hidden' ? ' (default)' : ''}
                       </ThemedText>
-                      <ThemedText type="small">{visibilityDescription(visibility, city)}</ThemedText>
-                    </ThemedView>
-                  </ThemedView>
-                </Pressable>
-              );
-            })}
-          </ThemedView>
+                      <ThemedText type="small">
+                        {visibilityDescription(visibility, city)}
+                      </ThemedText>
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </View>
 
-          {error ? (
-            <ThemedText type="small" themeColor="error">
-              {error}
-            </ThemedText>
-          ) : null}
+            {error ? (
+              <ThemedText type="small" themeColor="error" accessibilityLiveRegion="polite">
+                {error}
+              </ThemedText>
+            ) : null}
+          </SettingsSection>
+
+          {/* 4. People */}
+          <SettingsSection label="People" flush>
+            <SettingsRow
+              title="Blocked people"
+              chevron
+              onPress={() => router.push('/settings/blocked')}
+            />
+          </SettingsSection>
+
+          {/* 5. About */}
+          <SettingsSection label="About" flush>
+            <SettingsRow
+              title="Version"
+              value={Constants.expoConfig?.version ?? '—'}
+              accessibilityLabel={`Version ${Constants.expoConfig?.version ?? 'unknown'}`}
+            />
+            <RowDivider />
+            {/* Placeholders until the documents exist. */}
+            <SettingsRow title="Privacy policy" value="Coming soon" />
+            <RowDivider />
+            <SettingsRow title="Terms" value="Coming soon" />
+            <RowDivider />
+            <Pressable
+              onPress={() => Linking.openURL(GEOCODING_CREDIT.url)}
+              accessibilityRole="link"
+              style={({ pressed }) => [styles.credit, pressed && styles.pressed]}>
+              <ThemedText type="small" themeColor="textSecondary" style={styles.creditText}>
+                {GEOCODING_CREDIT.text}
+              </ThemedText>
+            </Pressable>
+          </SettingsSection>
+
+          {/* 6. Account */}
+          <AccountCard onSignOut={signOut} />
 
           {/* DEV-ONLY(onboarding-replay): stripped from release builds by
               __DEV__, and shown only to dev testers. */}
           {__DEV__ ? <DevOnboardingReplay /> : null}
-
-          <Pressable onPress={() => signOut()} style={styles.signOut} hitSlop={8}>
-            <ThemedText type="link">Sign out</ThemedText>
-          </Pressable>
         </ScrollView>
       </SafeAreaView>
     </ThemedView>
+  );
+}
+
+// Today's free planes, from the caller's own send_limits row. Refreshed
+// each time Settings comes into focus (e.g. back from sending).
+function PlanesTodayCard({ userId }: { userId: string }) {
+  const [planes, setPlanes] = useState<PlanesToday | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  useFocusEffect(
+    useCallback(() => {
+      let cancelled = false;
+      fetchPlanesToday(userId).then(
+        (result) => {
+          if (cancelled) return;
+          setPlanes(result);
+          setLoadError(null);
+        },
+        (err) => {
+          if (!cancelled) setLoadError(friendlySettingsError('load', err));
+        },
+      );
+      return () => {
+        cancelled = true;
+      };
+    }, [userId]),
+  );
+
+  return (
+    <SettingsSection label="Planes today">
+      {planes ? (
+        <View
+          accessible
+          accessibilityLabel={`Free planes today: ${planesLeftText(planes)}. ${planesSentText(planes)}.`}>
+          <View style={styles.planesRow}>
+            <ThemedText style={styles.planesBig}>{planesLeftText(planes)}</ThemedText>
+            <View style={styles.planeDots}>
+              {Array.from({ length: planes.cap }, (_, i) => (
+                <View key={i} style={[styles.planeDot, i < planes.left && styles.planeDotLeft]} />
+              ))}
+            </View>
+          </View>
+          <ThemedText type="small" themeColor="textSecondary">
+            {planesSentText(planes)} · {planes.cap} free planes a day
+          </ThemedText>
+        </View>
+      ) : loadError ? (
+        <ThemedText type="small" themeColor="error">
+          {loadError}
+        </ThemedText>
+      ) : (
+        <ThemedText type="small" themeColor="textSecondary">
+          Counting…
+        </ThemedText>
+      )}
+    </SettingsSection>
+  );
+}
+
+// Sign out, with a confirm step.
+function AccountCard({ onSignOut }: { onSignOut: () => Promise<void> | void }) {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  return (
+    <SettingsSection label="Account" flush={!confirming}>
+      {confirming ? (
+        <View style={styles.confirm} accessibilityLiveRegion="polite">
+          <ThemedText type="smallBold">Sign out of Paper Trail on this device?</ThemedText>
+          <ThemedText type="small" themeColor="textSecondary">
+            Your planes and contacts stay with your account. Sign in again with your phone number.
+          </ThemedText>
+          <GoldButton
+            label="Sign out"
+            busy={busy}
+            busyLabel="Signing out…"
+            onPress={async () => {
+              setBusy(true);
+              try {
+                await onSignOut();
+              } finally {
+                setBusy(false);
+              }
+            }}
+          />
+          <TextLink label="Cancel" align="center" onPress={() => setConfirming(false)} />
+        </View>
+      ) : (
+        <SettingsRow title="Sign out" tone="gold" onPress={() => setConfirming(true)} />
+      )}
+    </SettingsSection>
   );
 }
 
@@ -210,18 +366,51 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   content: {
-    paddingHorizontal: Spacing.four,
-    paddingVertical: Spacing.three,
+    width: '100%',
+    maxWidth: MaxContentWidth,
+    alignSelf: 'center',
+    paddingHorizontal: Spacing.three,
+    paddingTop: Spacing.one,
+    paddingBottom: Spacing.five,
+  },
+  name: {
+    fontFamily: Fonts.display,
+    fontSize: 26,
+    lineHeight: 32,
+  },
+  planesRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     gap: Spacing.two,
   },
-  card: {
-    borderRadius: Spacing.two,
-    padding: Spacing.three,
+  planesBig: {
+    fontFamily: Fonts.display,
+    fontSize: 22,
+    lineHeight: 30,
+    flexShrink: 1,
+  },
+  planeDots: {
+    flexDirection: 'row',
+    gap: Spacing.one + 2,
+  },
+  planeDot: {
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    borderWidth: 1.5,
+    borderColor: PaperColors.gold,
+  },
+  planeDotLeft: {
+    backgroundColor: PaperColors.gold,
+  },
+  subsection: {
+    marginTop: Spacing.three,
     gap: Spacing.one,
-    marginBottom: Spacing.three,
   },
   options: {
     gap: Spacing.two,
+    marginTop: Spacing.one,
   },
   option: {
     flexDirection: 'row',
@@ -229,11 +418,15 @@ const styles = StyleSheet.create({
     gap: Spacing.three,
     borderRadius: Spacing.two,
     padding: Spacing.three,
+    minHeight: 44,
+    backgroundColor: PaperColors.paper,
+  },
+  optionSelected: {
+    backgroundColor: PaperColors.sky,
   },
   optionText: {
     flex: 1,
     gap: 2,
-    backgroundColor: 'transparent',
   },
   radio: {
     width: 18,
@@ -242,7 +435,6 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: PaperColors.ink,
     marginTop: 2,
-    backgroundColor: 'transparent',
   },
   radioSelected: {
     backgroundColor: PaperColors.ink,
@@ -250,9 +442,18 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.7,
   },
-  signOut: {
-    marginTop: Spacing.four,
-    alignSelf: 'flex-start',
+  credit: {
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.two,
+  },
+  creditText: {
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  confirm: {
+    gap: Spacing.two,
   },
   devPanel: {
     marginTop: Spacing.four,
