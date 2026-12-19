@@ -32,6 +32,7 @@ import {
   type FlightEvent,
   type FlightEventType,
 } from './flight-zones';
+import { foldArt } from './plane-folds';
 
 // Re-exported for existing consumers (flight-canvas.tsx/.web.tsx,
 // Tracking) -- the zone data/types themselves now live in flight-zones.ts,
@@ -48,6 +49,8 @@ export type FlightCanvasProps = {
   // and the dotted route fades out there. Plain strings only: see PRIVACY.
   start: FlightEndpoint | null;
   end: FlightEndpoint | null;
+  // The letter's fold (messages.fold): the shape of the plane on the route.
+  fold?: string | null;
   onEvent?: (event: FlightEvent) => void;
 };
 
@@ -85,22 +88,17 @@ const HIDDEN_START_FADE: { from: number; to: number; opacity: number }[] = [
 // pencil (2.11:1), and any fill dimmed to 30% fall short on their own.
 const MARKER_OUTLINE_WIDTH = 1;
 
-const PLANE_SIZE = 15;
-
 // This module (and everything it imports) must not be evaluated until Skia
 // is actually ready to use. On native that's always true. On web, the
 // `Skia` export is bound to `global.CanvasKit` at *module-evaluation* time
 // (see Skia.web.js), so this file must only ever be reached via a dynamic
 // import() issued after LoadSkiaWeb() resolves -- see flight-canvas.web.tsx.
 // Importing it statically on web would freeze `Skia` to an unusable object.
-function buildPlanePath(): SkPath {
-  const p = Skia.PathBuilder.Make();
-  p.moveTo(PLANE_SIZE, 0);
-  p.lineTo(-PLANE_SIZE * 0.6, -PLANE_SIZE * 0.55);
-  p.lineTo(-PLANE_SIZE * 0.3, 0);
-  p.lineTo(-PLANE_SIZE * 0.6, PLANE_SIZE * 0.55);
-  p.close();
-  return p.build();
+// The plane flying the route: the letter's fold, as the small
+// forward-pointing glyph from plane-folds.ts (nose along +x, rotated to the
+// heading). Falls back to a Dart for a missing or unknown fold.
+function buildPlanePath(fold: string | null | undefined): SkPath {
+  return Skia.Path.MakeFromSVGString(foldArt(fold).glyph) ?? Skia.Path.MakeFromSVGString(foldArt('dart').glyph)!;
 }
 
 function buildSpeedLinesPath(): SkPath {
@@ -208,6 +206,7 @@ export default function FlightCanvasImpl({
   landed,
   start,
   end,
+  fold,
   onEvent,
 }: FlightCanvasProps) {
   // Size comes from the wrapping View's onLayout, not Skia's
@@ -224,9 +223,9 @@ export default function FlightCanvasImpl({
 
   const geometry = useMemo(() => buildGeometry(size.width, size.height), [size.width, size.height]);
 
+  const planePath = useMemo(() => buildPlanePath(fold), [fold]);
   const shapes = useMemo(
     () => ({
-      plane: buildPlanePath(),
       speedLines: buildSpeedLinesPath(),
       bird: buildBirdPath(),
       tree: buildTreePath(),
@@ -524,7 +523,7 @@ export default function FlightCanvasImpl({
                   color={PaperColors.sky}
                   opacity={speedLinesOpacity}
                 />
-                <Path path={shapes.plane} color={PaperColors.ink} style="fill" />
+                <Path path={planePath} color={PaperColors.ink} style="fill" />
               </Group>
             </Group>
           ) : null}

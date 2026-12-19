@@ -1,11 +1,14 @@
 // Web: the same plane as paper-plane.tsx, as an inline <svg> (no CanvasKit).
+// Shapes: plane-folds.ts.
 import { View } from 'react-native';
 
-import { PLANE_CREASE, PLANE_FILL, PLANE_VIEWBOX, type PaperPlaneProps } from './paper-plane-shape';
+import { type PaperPlaneProps } from './paper-plane-shape';
+import { foldArt, PLANE_VIEWBOX } from './plane-folds';
 
 export type { PaperPlaneProps } from './paper-plane-shape';
 
-export function PaperPlane({ width, fill, stroke, strokeWidth = 1.8, style }: PaperPlaneProps) {
+export function PaperPlane({ width, fill, stroke, strokeWidth = 1.8, fold, style }: PaperPlaneProps) {
+  const { icon } = foldArt(fold);
   const height = (PLANE_VIEWBOX.height * width) / PLANE_VIEWBOX.width;
   return (
     <View style={[{ width, height }, style]} pointerEvents="none">
@@ -16,21 +19,24 @@ export function PaperPlane({ width, fill, stroke, strokeWidth = 1.8, style }: Pa
         style={{ overflow: 'visible', display: 'block' }}
         aria-hidden>
         <path
-          d={PLANE_FILL}
+          d={icon.fill}
           fill={fill}
           stroke={stroke}
           strokeWidth={stroke ? strokeWidth : undefined}
           strokeLinejoin="round"
         />
-        {stroke ? (
-          <path
-            d={PLANE_CREASE}
-            fill="none"
-            stroke={stroke}
-            strokeWidth={strokeWidth}
-            strokeLinecap="round"
-          />
-        ) : null}
+        {stroke
+          ? icon.creases.map((crease) => (
+              <path
+                key={crease}
+                d={crease}
+                fill="none"
+                stroke={stroke}
+                strokeWidth={strokeWidth}
+                strokeLinecap="round"
+              />
+            ))
+          : null}
       </svg>
     </View>
   );

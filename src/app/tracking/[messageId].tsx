@@ -273,6 +273,7 @@ export default function TrackingScreen() {
           ) : departedAtMs !== null && durationMs !== null ? (
             <>
               <FlightCanvas
+                fold={message.fold}
                 departedAtMs={departedAtMs}
                 durationMs={durationMs}
                 landed={landed}

@@ -147,3 +147,68 @@ export function cosmeticErrorText(failure: CosmeticFailure): string {
     ? 'That paper, pen or ink is coming soon in the Shop. Pick another to send now.'
     : 'That paper, pen or ink can’t be used for this letter. Pick another and try again.';
 }
+
+// FOLDS -------------------------------------------------------------------------
+
+export function isFoldId(id: unknown): id is FoldId {
+  return typeof id === 'string' && (FOLD_IDS as readonly string[]).includes(id);
+}
+
+// Any stored or saved fold: missing or unknown (a newer app's) is a Dart.
+export function foldOrDefault(id: unknown): FoldId {
+  return isFoldId(id) ? id : DEFAULT_FOLD;
+}
+
+// THE SAVED COMPOSE STYLE ---------------------------------------------------------
+// The sender's last choices, remembered per account on this device and
+// loaded when Compose opens. One small JSON object under
+// paper-trail:compose-style:<userId>, so later steps can add pen, ink and
+// paper; keys this build doesn't know are kept when it saves. The key ends
+// in :<userId>, so deleting the account clears it (appKeysForUser in
+// settings-core.ts).
+
+export type DeliveryChoice = 'standard' | 'express';
+
+export type ComposeStyle = {
+  fold: FoldId;
+  delivery: DeliveryChoice;
+};
+
+export const DEFAULT_COMPOSE_STYLE: ComposeStyle = { fold: DEFAULT_FOLD, delivery: 'standard' };
+
+export function composeStyleKey(userId: string): string {
+  return `paper-trail:compose-style:${userId}`;
+}
+
+function parseObject(raw: string | null | undefined): Record<string, unknown> {
+  if (!raw) return {};
+  try {
+    const value: unknown = JSON.parse(raw);
+    return value && typeof value === 'object' && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+// What was saved, made safe: anything missing, corrupt or unknown becomes
+// the default (Dart, Standard).
+export function parseComposeStyle(raw: string | null | undefined): ComposeStyle {
+  const saved = parseObject(raw);
+  return {
+    fold: foldOrDefault(saved.fold),
+    delivery: saved.delivery === 'express' ? 'express' : 'standard',
+  };
+}
+
+// The delivery to use: a saved Express falls back to Standard for an
+// account that can't use Express (today: anyone not a dev tester).
+export function deliveryFor(saved: DeliveryChoice, expressAvailable: boolean): DeliveryChoice {
+  return saved === 'express' && expressAvailable ? 'express' : 'standard';
+}
+
+// The JSON to store after a send: the new choices over whatever was there.
+export function mergeComposeStyle(raw: string | null | undefined, style: ComposeStyle): string {
+  return JSON.stringify({ ...parseObject(raw), fold: style.fold, delivery: style.delivery });
+}
