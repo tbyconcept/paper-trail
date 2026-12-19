@@ -89,7 +89,9 @@ export default function ComposeScreen() {
         contentType: mode,
         contentText: mode === 'typed' ? text.trim() : undefined,
         contentStrokes: mode === 'handwritten' ? (strokes ?? undefined) : undefined,
-        penColor: mode === 'handwritten' ? PaperColors.ink : undefined,
+        // D6: the pickers come later; until then every letter goes out in
+        // the defaults (Ballpoint for handwriting, Ink black, Plain, Dart).
+        stationery: {},
         deliveryMode: expressAvailable ? deliveryMode : 'standard',
         devTimeScale: devTimeScaleAvailable ? devTimeScale : 1,
       });

@@ -1,4 +1,16 @@
 import type { StrokeDocument } from '@/components/handwriting-canvas';
+import {
+  cosmeticErrorText,
+  cosmeticFailureFromMessage,
+  resolveStationery,
+  stationeryParams,
+  type CosmeticFailure,
+  type FoldId,
+  type InkId,
+  type PaperId,
+  type PenId,
+  type Stationery,
+} from '@/lib/stationery-core';
 import { supabase } from '@/lib/supabase';
 
 export type FlightMessage = {
@@ -6,10 +18,16 @@ export type FlightMessage = {
   sender_id: string;
   recipient_id: string;
   content_type: 'typed' | 'handwritten';
+  // The letter itself, and what it's written with. For a plane flying TO
+  // you these are null until it lands (public.visible_messages); the
+  // sender always gets them. See 20261221120000_letter_stationery.sql.
   content_text: string | null;
   content_strokes: StrokeDocument | null;
-  pen_color: string | null;
-  paper_style: string | null;
+  pen_style: PenId | null;
+  ink_color: InkId | null;
+  paper_style: PaperId | null;
+  // The plane's shape: always readable, also while it flies.
+  fold: FoldId;
   departed_at: string;
   // bigint in Postgres (Standard flights can run for weeks); well within
   // JS's safe integer range.
@@ -71,6 +89,17 @@ export class FirstPlaneWaitingError extends Error {
   }
 }
 
+// A pen, ink or paper this account can't use yet ('locked': paid, the Shop
+// isn't open) or that doesn't fit this letter ('invalid').
+export class StationeryError extends Error {
+  readonly failure: CosmeticFailure;
+  constructor(failure: CosmeticFailure) {
+    super(cosmeticErrorText(failure));
+    this.name = 'StationeryError';
+    this.failure = failure;
+  }
+}
+
 export class RecipientBlockedByYouError extends Error {
   constructor() {
     super('You’ve blocked this person. Unblock them to send.');
@@ -86,8 +115,8 @@ export async function sendMessage(params: {
   contentType: 'typed' | 'handwritten';
   contentText?: string;
   contentStrokes?: StrokeDocument;
-  penColor?: string;
-  paperStyle?: string;
+  // Omitted: Ballpoint (handwriting only), Ink black, Plain, Dart.
+  stationery?: Partial<Stationery>;
   deliveryMode?: DeliveryMode;
   // DEV-ONLY(time-scale): dev testers only; the server refuses anyone else.
   devTimeScale?: number;
@@ -97,8 +126,7 @@ export async function sendMessage(params: {
     p_content_type: params.contentType,
     p_content_text: params.contentText ?? null,
     p_content_strokes: params.contentStrokes ?? null,
-    p_pen_color: params.penColor ?? null,
-    p_paper_style: params.paperStyle ?? null,
+    ...stationeryParams(resolveStationery(params.contentType, params.stationery)),
     p_delivery_mode: params.deliveryMode ?? 'standard',
     p_dev_time_scale: params.devTimeScale ?? 1,
   });
@@ -107,13 +135,22 @@ export async function sendMessage(params: {
     if (error.message.includes('EXPRESS_NOT_AVAILABLE')) throw new ExpressNotAvailableError();
     if (error.message.includes('FIRST_PLANE_WAITING')) throw new FirstPlaneWaitingError();
     if (error.message.includes('RECIPIENT_BLOCKED_BY_YOU')) throw new RecipientBlockedByYouError();
+    const cosmetic = cosmeticFailureFromMessage(error.message);
+    if (cosmetic) throw new StationeryError(cosmetic);
     throw error;
   }
   return data as FlightMessage;
 }
 
+// Letters are read through public.visible_messages, never the messages
+// table: the view blanks a letter's content until it lands for its
+// recipient (the table refuses those columns to the app altogether).
 export async function fetchMessage(messageId: string): Promise<FlightMessage> {
-  const { data, error } = await supabase.from('messages').select('*').eq('id', messageId).single();
+  const { data, error } = await supabase
+    .from('visible_messages')
+    .select('*')
+    .eq('id', messageId)
+    .single();
   if (error) throw error;
   return data as FlightMessage;
 }
@@ -132,14 +169,14 @@ export type InboxEntry = {
   otherParty: { id: string; handle: string | null; displayName: string | null };
 };
 
-// Two-step fetch, same shape as Tracking's message-then-profile load: the
-// messages RLS policy ("participants can view their messages") covers step
-// one, and profiles is a view with no FK for PostgREST to embed through
+// Two-step fetch, same shape as Tracking's message-then-profile load:
+// visible_messages (your own planes, and delivered planes to you, sealed
+// until they land) covers step one, and profiles is a view with no FK for PostgREST to embed through
 // (see contacts.ts), so the other-party names are batched in a second query
 // rather than joined.
 export async function listInboxMessages(userId: string): Promise<InboxEntry[]> {
   const { data, error } = await supabase
-    .from('messages')
+    .from('visible_messages')
     .select('*')
     .or(`sender_id.eq.${userId},recipient_id.eq.${userId}`)
     .order('departed_at', { ascending: false });
