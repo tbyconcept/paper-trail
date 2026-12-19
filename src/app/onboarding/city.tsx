@@ -15,9 +15,10 @@ import { useOnboarding } from '@/lib/onboarding';
 export default function OnboardingCityScreen() {
   const { profile, refreshProfile } = useAuth();
   const { dryRun, setMode } = useOnboarding();
-  // Back here from the first-flight step: the city is already saved, and
-  // set_home_city's weekly limit applies from the first save, so picking
-  // another one now would be refused. Show it and move on.
+  // Back here from the first-flight step: the city is already saved, so
+  // show it and move on. (The first save doesn't start set_home_city's
+  // weekly limit, so one change would be allowed here; re-picking from
+  // this step is left for a later design pass. Settings can change it.)
   const saved = dryRun ? null : (profile?.homeCity ?? null);
 
   return (
