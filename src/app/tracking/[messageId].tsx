@@ -29,10 +29,21 @@ type TrackingView = 'message' | 'flight';
 // Persisting those events to flight_events / triggering push notifications
 // is step 6.
 export default function TrackingScreen() {
-  // from=onboarding: the practice plane, opened on top of the Inbox, so Done
-  // goes back to the Inbox like the back gesture does.
+  // Done goes back to whatever opened this screen, the same place the iOS
+  // back swipe goes: a person's screen (their plane cards), the Inbox (the
+  // "on the way" strip), or the Inbox under the onboarding practice plane
+  // (from=onboarding; first-flight pushes this on top of the Inbox).
+  //   from=compose: Compose replaces itself with this screen after a send,
+  //   so going back would land on whatever opened Compose. Done goes to
+  //   the Inbox instead, where the new plane shows on its way.
+  //   Nothing to go back to (opened from a link or on a cold start): the
+  //   Inbox.
   const { messageId, from } = useLocalSearchParams<{ messageId: string; from?: string }>();
-  const leave = () => router.replace(from === 'onboarding' ? '/inbox' : '/');
+  const leave = () => {
+    if (from === 'compose') router.dismissTo('/inbox');
+    else if (router.canGoBack()) router.back();
+    else router.replace('/inbox');
+  };
   const { profile } = useAuth();
   const [message, setMessage] = useState<FlightMessage | null>(null);
   const [otherParty, setOtherParty] = useState<OtherParty | null>(null);

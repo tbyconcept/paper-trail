@@ -95,7 +95,11 @@ export default function ComposeScreen() {
         deliveryMode: expressAvailable ? deliveryMode : 'standard',
         devTimeScale: devTimeScaleAvailable ? devTimeScale : 1,
       });
-      router.replace({ pathname: '/tracking/[messageId]', params: { messageId: message.id } });
+      // from=compose: Tracking's Done then goes to the Inbox.
+      router.replace({
+        pathname: '/tracking/[messageId]',
+        params: { messageId: message.id, from: 'compose' },
+      });
     } catch (err) {
       if (err instanceof SendLimitExceededError) {
         router.push('/paywall');
