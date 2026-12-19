@@ -20,7 +20,9 @@ export type HomeCity = {
   region: string | null;
   country: string;
   countryCode: string;
-  changedAt: string;
+  // When the city last changed; null until the first change (saving the
+  // first city doesn't start the cooldown).
+  changedAt: string | null;
 };
 
 export class CityChangeCooldownError extends Error {
@@ -30,7 +32,9 @@ export class CityChangeCooldownError extends Error {
   }
 }
 
-export function cooldownEndsAt(city: HomeCity): Date {
+// When the city can change again, or null if no cooldown has ever started.
+export function cooldownEndsAt(city: HomeCity): Date | null {
+  if (city.changedAt === null) return null;
   return new Date(new Date(city.changedAt).getTime() + CITY_CHANGE_COOLDOWN_DAYS * 86_400_000);
 }
 

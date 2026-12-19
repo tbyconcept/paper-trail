@@ -48,7 +48,10 @@ select tst.check('B sets New York', tst.run('authenticated', :B, $$select public
 select tst.check('D sets London', tst.run('authenticated', :D, $$select public.set_home_city(2643743, 'London', 'England', 'United Kingdom', 'GB', 51.50853, -0.12574, 'Europe/London')::text$$), '');
 select tst.check('country code stored uppercase', (select country_code from public.user_locations where user_id = :A), 'CA');
 select tst.check('A re-saves same city (no-op, allowed)', tst.run('authenticated', :A, $$select public.set_home_city(6167865, 'Toronto', 'Ontario', 'Canada', 'CA', 43.70011, -79.4163)::text$$), '');
-select tst.check('A changes city within 7 days -> cooldown', tst.run('authenticated', :A, $$select public.set_home_city(6077243, 'Montreal', 'Quebec', 'Canada', 'CA', 45.50884, -73.58781)::text$$), 'ERROR: CITY_CHANGE_COOLDOWN');
+-- Since 20261220120000 the first save leaves city_changed_at null (no
+-- cooldown); stamp A as if it had just changed city, so the cooldown runs.
+update public.user_locations set city_changed_at = now() where user_id = :A;
+select tst.check('A changed city recently -> cooldown', tst.run('authenticated', :A, $$select public.set_home_city(6077243, 'Montreal', 'Quebec', 'Canada', 'CA', 45.50884, -73.58781)::text$$), 'ERROR: CITY_CHANGE_COOLDOWN');
 select tst.check('invalid latitude rejected', tst.run('authenticated', :C, $$select public.set_home_city(1, 'X', null, 'Y', 'XX', 95, 0)::text$$), 'ERROR: new row for relation "user_locations" violates check constraint "user_locations_city_lat_check"');
 select tst.check('missing name rejected', tst.run('authenticated', :C, $$select public.set_home_city(1, '  ', null, 'Y', 'XX', 0, 0)::text$$), 'ERROR: INVALID_CITY');
 select tst.check('C still has no city', (select count(*)::text from public.user_locations where user_id = :C), '0');
