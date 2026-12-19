@@ -34,7 +34,10 @@ SplashScreen.preventAutoHideAsync();
 //   below an opaque header.
 // headerBackTitle: without it, iOS uses the previous route's name as the back
 // label, which for the tab group is "(tabs)".
-const lightNavTheme = { ...DefaultTheme, colors: { ...DefaultTheme.colors, primary: PaperColors.gold } };
+const lightNavTheme = {
+  ...DefaultTheme,
+  colors: { ...DefaultTheme.colors, primary: PaperColors.gold },
+};
 const darkNavTheme = { ...DarkTheme, colors: { ...DarkTheme.colors, primary: PaperColors.gold } };
 const headerTitleStyle = { fontFamily: Fonts.display, color: PaperColors.ink };
 
@@ -114,6 +117,11 @@ function RootLayoutNav() {
           <Stack.Screen
             name="settings/city"
             options={{ title: 'Home city', headerTransparent: false }}
+          />
+          <Stack.Screen name="settings/blocked" options={{ title: 'Blocked people' }} />
+          <Stack.Screen
+            name="settings/name"
+            options={{ title: 'Edit name', headerTransparent: false }}
           />
           {/* A person's pigeonhole, from the Inbox wall; the screen sets
               its own title (the person's name). */}
