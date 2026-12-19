@@ -74,8 +74,8 @@ select tst.check('client cannot call flight_offset_fraction', tst.run('authentic
 select tst.check('client cannot call is_dev_tester', tst.run('authenticated', :A, $$select public.is_dev_tester('dddddddd-0000-0000-0000-000000000004')::text$$), 'ERROR: permission denied for function is_dev_tester');
 
 -- 2. Send options: only the caller's own status
-select tst.check('normal user: no Express, no time scale', tst.run('authenticated', :A, $$select row(o.*)::text from public.get_send_options() o$$), '(f,f)');
-select tst.check('dev tester: Express and time scale', tst.run('authenticated', :D, $$select row(o.*)::text from public.get_send_options() o$$), '(t,t)');
+select tst.check('normal user: no Express, no time scale', tst.run('authenticated', :A, $$select row(o.*)::text from public.get_send_options() o$$), '(f,f,f)');
+select tst.check('dev tester: Express and time scale', tst.run('authenticated', :D, $$select row(o.*)::text from public.get_send_options() o$$), '(t,t,t)');
 select tst.check('anon cannot call get_send_options', tst.run('anon', null, $$select row(o.*)::text from public.get_send_options() o$$), 'ERROR: permission denied for function get_send_options');
 
 -- 3. Standard timing
@@ -96,7 +96,8 @@ select tst.check('same city lands in 4.25-5.75 min', (select (duration_ms betwee
 select tst.reset_caps();
 select tst.check('A->C (no city): default 500 mi ± offset', tst.run('authenticated', :A, format($$select ((public.send_message(%L, 'typed', 'x')).duration_ms = %s)::text$$, :C, tst.expected_ms(500, 'standard', :A, :C, 6167865))), 'true');
 select tst.check('C->A (sender has no city): seeded with none, default distance', tst.run('authenticated', :C, format($$select ((public.send_message(%L, 'typed', 'x')).duration_ms = %s)::text$$, :A, tst.expected_ms(500, 'standard', :C, :A, null))), 'true');
-select tst.check('old six-argument call still sends Standard', tst.run('authenticated', :E, format($$select (public.send_message(p_recipient_id => %L, p_content_type => 'typed', p_content_text => 'x', p_content_strokes => null, p_pen_color => null, p_paper_style => null)).delivery_mode$$, :A)), 'standard');
+-- D6 replaced p_pen_color with p_pen_style/p_ink_color/p_fold.
+select tst.check('call naming only the content still sends Standard', tst.run('authenticated', :E, format($$select (public.send_message(p_recipient_id => %L, p_content_type => 'typed', p_content_text => 'x', p_content_strokes => null, p_paper_style => null)).delivery_mode$$, :A)), 'standard');
 
 -- 4. Express: dev testers only, enforced server-side
 select tst.reset_caps();
@@ -128,7 +129,7 @@ select tst.check('time scale above max rejected', tst.run('authenticated', :D, f
 delete from public.dev_testers where user_id = :D;
 select tst.check('removed from dev_testers: Express refused', tst.run('authenticated', :D, format($$select (public.send_message(%L, 'typed', 'x', p_delivery_mode => 'express')).id::text$$, :B)), 'ERROR: EXPRESS_NOT_AVAILABLE');
 select tst.check('removed from dev_testers: time scale refused', tst.run('authenticated', :D, format($$select (public.send_message(%L, 'typed', 'x', p_dev_time_scale => 60)).id::text$$, :B)), 'ERROR: DEV_ONLY: time scale is for dev testers');
-select tst.check('removed from dev_testers: options now (f,f)', tst.run('authenticated', :D, $$select row(o.*)::text from public.get_send_options() o$$), '(f,f)');
+select tst.check('removed from dev_testers: options now (f,f,f)', tst.run('authenticated', :D, $$select row(o.*)::text from public.get_send_options() o$$), '(f,f,f)');
 
 -- 6. Offset distribution: within ±15%, spread across the range, centred
 select tst.check('offset in [-0.15, 0.15], spread, mean ~0 over 20k pairs', (

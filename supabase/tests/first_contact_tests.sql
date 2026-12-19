@@ -114,7 +114,7 @@ select tst.check('hold is held', (select state from public.message_holds where s
 select tst.check('A''s row for B is pending', tst.contact(:A, :B), 'pending/accepted');
 select tst.check('B''s row for A (auto-added)', tst.contact(:B, :A), 'accepted/manual');
 select tst.check('A cannot see the held row', tst.visible(:A, :B, :A), '0');
-select tst.check('A cannot read its text by id either', tst.run('authenticated', :A, format($$select coalesce(string_agg(content_text, ','), '') from public.messages where id = %L$$, (select message_id from public.message_holds where sender_id = :B))), '');
+select tst.check('A cannot read its text by id either', tst.run('authenticated', :A, format($$select coalesce(string_agg(content_text, ','), '') from public.visible_messages where id = %L$$, (select message_id from public.message_holds where sender_id = :B))), '');
 select tst.check('A cannot see its flight events', tst.run('authenticated', :A, format($$select count(*)::text from public.flight_events where message_id = %L$$, (select message_id from public.message_holds where sender_id = :B))), '0');
 select tst.check('A: get_flight_view -> not found', tst.run('authenticated', :A, format($$select row(v.*)::text from public.get_flight_view(%L) v$$, (select message_id from public.message_holds where sender_id = :B))), 'ERROR: message not found');
 select tst.check('A: land_message -> not found', tst.run('authenticated', :A, format($$select (public.land_message(%L)).status$$, (select message_id from public.message_holds where sender_id = :B))), 'ERROR: message not found');
@@ -156,7 +156,11 @@ select tst.check('D -> A hello', tst.send(:D, :A, 'hello from D'), 'sent');
 select tst.check('accept with nothing waiting refused', tst.run('authenticated', :A, format($$select public.accept_contact(%L)::text$$, :X)), 'ERROR: NOTHING_TO_ACCEPT');
 select tst.check('A accepts D', tst.run('authenticated', :A, format($$select public.accept_contact(%L)::text$$, :D)), '');
 select tst.check('A''s row for D accepted (source accepted)', tst.contact(:A, :D), 'accepted/accepted');
-select tst.check('D''s hello delivered: A can read it', tst.run('authenticated', :A, format($$select content_text from public.messages where sender_id = %L$$, :D)), 'hello from D');
+select tst.check('D''s hello delivered: A sees the plane', tst.run('authenticated', :A, format($$select count(*)::text from public.visible_messages where sender_id = %L$$, :D)), '1');
+-- D6: the letter itself stays sealed until it lands.
+select tst.check('D''s hello delivered: sealed while it flies', tst.run('authenticated', :A, format($$select coalesce(content_text, 'sealed') from public.visible_messages where sender_id = %L$$, :D)), 'sealed');
+update public.messages set departed_at = now() - interval '60 days' where sender_id = :D and recipient_id = :A;
+select tst.check('D''s hello delivered: A can read it once landed', tst.run('authenticated', :A, format($$select content_text from public.visible_messages where sender_id = %L$$, :D)), 'hello from D');
 select tst.check('A can see its flight events now', tst.run('authenticated', :A, format($$select count(*)::text from public.flight_events e join public.messages m on m.id = e.message_id where m.sender_id = %L$$, :D)), '1');
 select tst.check('accept again is a no-op', tst.run('authenticated', :A, format($$select public.accept_contact(%L)::text$$, :D)), '');
 select tst.check('D''s next plane arrives directly', tst.send(:D, :A), 'sent');
@@ -180,7 +184,7 @@ select tst.check('A unblocks B', tst.run('authenticated', :A, format($$select pu
 select tst.check('A''s row for B removed', tst.contact(:A, :B), '<none>');
 select tst.check('B can send again', tst.send(:B, :A, 'second try'), 'sent');
 select tst.check('it is a new hello', tst.hellos(:A), 'b');
-select tst.check('the plane sent before the block stays hidden after accept', (select tst.run('authenticated', :A, format($$select public.accept_contact(%L)::text$$, :B)) || '/' || tst.run('authenticated', :A, format($$select string_agg(content_text, ',') from public.messages where sender_id = %L$$, :B))), '/second try');
+select tst.check('the plane sent before the block stays hidden after accept', (select tst.run('authenticated', :A, format($$select public.accept_contact(%L)::text$$, :B)) || '/' || tst.run('authenticated', :A, format($$select string_agg(id::text, ',') from public.visible_messages where sender_id = %L$$, :B))), (select '/' || id::text from public.messages where content_text = 'second try'));
 
 -- 9. Blocked before ever writing
 select tst.check('A blocks E (never wrote)', tst.run('authenticated', :A, format($$select public.block_contact(%L)::text$$, :E)), '');
@@ -210,7 +214,7 @@ select tst.check('contacts still refuses a self row', tst.run('postgres', null, 
 select tst.check('messages no longer refuses self-sends', (select count(*)::text from pg_constraint where conname = 'messages_check'), '0');
 select tst.check('A -> A sends', tst.send(:A, :A, 'note to self'), 'sent');
 select tst.check('self-send counted like any send', (select free_sends_used::text from public.send_limits where user_id = :A), '1');
-select tst.check('A can read it', tst.run('authenticated', :A, format($$select content_text from public.messages where sender_id = %L and recipient_id = %L$$, :A, :A)), 'note to self');
+select tst.check('A can read it', tst.run('authenticated', :A, format($$select content_text from public.visible_messages where sender_id = %L and recipient_id = %L$$, :A, :A)), 'note to self');
 select tst.check('self-send: no hold', (select count(*)::text from public.message_holds where sender_id = :A and recipient_id = :A), '0');
 select tst.check('self-send: no contact rows', (select count(*)::text from public.contacts where user_id = :A and contact_user_id = :A), '0');
 select tst.check('self-send: real route, distance 0', (select r.distance_miles::text from public.message_routes r join public.messages m on m.id = r.message_id where m.sender_id = :A and m.recipient_id = :A), '0');
