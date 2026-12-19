@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, TextInput } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { keyboardListProps } from '@/components/keyboard-scroll-view';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Fonts, PaperColors, Spacing } from '@/constants/theme';
@@ -73,6 +74,9 @@ export default function AddContactScreen() {
         <FlatList
           data={results}
           keyExtractor={(item) => item.id}
+          // Add works on the first tap while the keyboard is up; results
+          // below the keyboard can be scrolled into view; a drag dismisses it.
+          {...keyboardListProps}
           contentContainerStyle={styles.listContent}
           ListEmptyComponent={
             query.trim().length > 0 ? (
@@ -91,7 +95,10 @@ export default function AddContactScreen() {
                   </ThemedText>
                 ) : null}
               </ThemedView>
-              <Pressable onPress={() => handleAdd(item)} disabled={addedIds.has(item.id)} hitSlop={12}>
+              <Pressable
+                onPress={() => handleAdd(item)}
+                disabled={addedIds.has(item.id)}
+                hitSlop={12}>
                 <ThemedText type="link" themeColor="accentOnCard">
                   {addedIds.has(item.id) ? 'Added' : 'Add'}
                 </ThemedText>

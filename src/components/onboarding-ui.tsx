@@ -4,9 +4,10 @@
 // the Inbox and hello cards.
 import { router } from 'expo-router';
 import type { ReactNode } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { KeyboardScrollView } from '@/components/keyboard-scroll-view';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { PaperColors, Spacing } from '@/constants/theme';
@@ -35,12 +36,13 @@ export function OnboardingFrame({
   const { dryRun, setMode } = useOnboarding();
 
   const body = scroll ? (
-    <ScrollView
+    // Keyboard-aware, so a field low on the screen (name and handle, the
+    // first-flight message) moves up above the keyboard.
+    <KeyboardScrollView
       contentContainerStyle={styles.scrollContent}
-      keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}>
       {children}
-    </ScrollView>
+    </KeyboardScrollView>
   ) : (
     <View style={styles.fixedContent}>{children}</View>
   );

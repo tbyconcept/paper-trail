@@ -1,8 +1,9 @@
 import { router } from 'expo-router';
-import { useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { useRef, useState } from 'react';
+import { Platform, Pressable, StyleSheet, TextInput, View, type HostInstance } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { KeyboardScrollView } from '@/components/keyboard-scroll-view';
 import { TextLink } from '@/components/onboarding-ui';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
@@ -34,6 +35,8 @@ export default function DeleteAccountScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const matches = deleteConfirmMatches(typed, handle);
+  // The field, the red button and Keep my account: kept above the keyboard.
+  const confirmBlock = useRef<HostInstance>(null);
 
   async function deleteAccount() {
     if (!matches || busy || !session) return;
@@ -58,9 +61,9 @@ export default function DeleteAccountScreen() {
   return (
     <ThemedView style={styles.container}>
       <SafeAreaView style={styles.safeArea} edges={['left', 'right', 'bottom']}>
-        <ScrollView
+        <KeyboardScrollView
           contentInsetAdjustmentBehavior="automatic"
-          keyboardShouldPersistTaps="handled"
+          revealOnKeyboard={confirmBlock}
           contentContainerStyle={styles.content}>
           {/* DEV-ONLY(onboarding-replay) */}
           {dryRun ? (
@@ -93,62 +96,68 @@ export default function DeleteAccountScreen() {
             with an empty account.
           </ThemedText>
 
-          <View style={styles.field}>
-            <ThemedText type="smallBold" nativeID="confirmLabel">
-              {handle ? `To confirm, type your handle: @${handle}` : 'To confirm, type your handle'}
-            </ThemedText>
-            <TextInput
-              style={styles.input}
-              value={typed}
-              onChangeText={(text) => {
-                setTyped(text);
-                setError(null);
-              }}
-              placeholder={handle ? `@${handle}` : '@handle'}
-              placeholderTextColor={PaperColors.pencil}
-              autoCapitalize="none"
-              autoCorrect={false}
-              autoComplete="off"
-              spellCheck={false}
-              editable={!busy}
-              returnKeyType="done"
-              onSubmitEditing={deleteAccount}
-              accessibilityLabel={
-                handle ? `To confirm, type your handle, ${handle}` : 'To confirm, type your handle'
-              }
-              accessibilityLabelledBy="confirmLabel"
-            />
+          <View ref={confirmBlock} collapsable={false} style={styles.confirmBlock}>
+            <View style={styles.field}>
+              <ThemedText type="smallBold" nativeID="confirmLabel">
+                {handle
+                  ? `To confirm, type your handle: @${handle}`
+                  : 'To confirm, type your handle'}
+              </ThemedText>
+              <TextInput
+                style={styles.input}
+                value={typed}
+                onChangeText={(text) => {
+                  setTyped(text);
+                  setError(null);
+                }}
+                placeholder={handle ? `@${handle}` : '@handle'}
+                placeholderTextColor={PaperColors.pencil}
+                autoCapitalize="none"
+                autoCorrect={false}
+                autoComplete="off"
+                spellCheck={false}
+                editable={!busy}
+                returnKeyType="done"
+                onSubmitEditing={deleteAccount}
+                accessibilityLabel={
+                  handle
+                    ? `To confirm, type your handle, ${handle}`
+                    : 'To confirm, type your handle'
+                }
+                accessibilityLabelledBy="confirmLabel"
+              />
+            </View>
+
+            {dryRunDone ? (
+              <ThemedText type="smallBold" accessibilityLiveRegion="polite">
+                Dry run: nothing was deleted and nothing was sent.
+              </ThemedText>
+            ) : null}
+            {error ? (
+              <ThemedText type="small" themeColor="error" accessibilityLiveRegion="polite">
+                {error}
+              </ThemedText>
+            ) : null}
+
+            <Pressable
+              onPress={deleteAccount}
+              disabled={!matches || busy}
+              accessibilityRole="button"
+              accessibilityLabel="Delete my account forever"
+              accessibilityHint={matches ? undefined : 'Type your handle first'}
+              accessibilityState={{ disabled: !matches || busy, busy }}
+              style={({ pressed }) => [
+                styles.deleteButton,
+                (!matches || busy) && styles.deleteButtonInactive,
+                pressed && styles.pressed,
+              ]}>
+              <ThemedText type="button" style={styles.deleteButtonText}>
+                {busy ? 'Deleting…' : 'Delete my account forever'}
+              </ThemedText>
+            </Pressable>
+            <TextLink label="Keep my account" align="center" onPress={() => router.back()} />
           </View>
-
-          {dryRunDone ? (
-            <ThemedText type="smallBold" accessibilityLiveRegion="polite">
-              Dry run: nothing was deleted and nothing was sent.
-            </ThemedText>
-          ) : null}
-          {error ? (
-            <ThemedText type="small" themeColor="error" accessibilityLiveRegion="polite">
-              {error}
-            </ThemedText>
-          ) : null}
-
-          <Pressable
-            onPress={deleteAccount}
-            disabled={!matches || busy}
-            accessibilityRole="button"
-            accessibilityLabel="Delete my account forever"
-            accessibilityHint={matches ? undefined : 'Type your handle first'}
-            accessibilityState={{ disabled: !matches || busy, busy }}
-            style={({ pressed }) => [
-              styles.deleteButton,
-              (!matches || busy) && styles.deleteButtonInactive,
-              pressed && styles.pressed,
-            ]}>
-            <ThemedText type="button" style={styles.deleteButtonText}>
-              {busy ? 'Deleting…' : 'Delete my account forever'}
-            </ThemedText>
-          </Pressable>
-          <TextLink label="Keep my account" align="center" onPress={() => router.back()} />
-        </ScrollView>
+        </KeyboardScrollView>
       </SafeAreaView>
     </ThemedView>
   );
@@ -168,6 +177,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.three,
     paddingTop: Spacing.three,
     paddingBottom: Spacing.five,
+    gap: Spacing.three,
+  },
+  confirmBlock: {
     gap: Spacing.three,
   },
   heading: {
