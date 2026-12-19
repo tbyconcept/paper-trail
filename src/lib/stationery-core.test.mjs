@@ -5,15 +5,24 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
+import { FOLD_ART, foldArt } from '../components/plane-folds.ts';
+import { appKeysForUser } from './settings-core.ts';
 import {
+  DEFAULT_COMPOSE_STYLE,
   FOLD_IDS,
   INK_IDS,
   PAPER_IDS,
   PEN_IDS,
   STATIONERY_IDS,
   cosmeticErrorText,
+  composeStyleKey,
   cosmeticFailureFromMessage,
+  deliveryFor,
+  foldOrDefault,
   inkDrawColor,
+  isFoldId,
+  mergeComposeStyle,
+  parseComposeStyle,
   resolveStationery,
   stationeryParams,
   stationeryTier,
@@ -143,4 +152,89 @@ test('stationery errors map to friendly text, never the raw code', () => {
     assert.doesNotMatch(text, /COSMETIC|INVALID|_/);
   }
   assert.match(cosmeticErrorText('locked'), /coming soon in the Shop/);
+});
+
+// ---- Folds and the saved Compose style (D6 PR 2) ----
+
+test('fold ids: known ids pass, anything else falls back to dart', () => {
+  for (const id of FOLD_IDS) {
+    assert.equal(isFoldId(id), true);
+    assert.equal(foldOrDefault(id), id);
+  }
+  for (const bad of [null, undefined, '', 'Dart', 'jet', '__proto__', 'toString', 3, {}]) {
+    assert.equal(isFoldId(bad), false, String(bad));
+    assert.equal(foldOrDefault(bad), 'dart', String(bad));
+  }
+});
+
+test('plane-folds: one drawing per fold, unknown folds draw as dart', () => {
+  assert.deepEqual(Object.keys(FOLD_ART).sort(), [...FOLD_IDS].sort());
+  const fills = new Set();
+  for (const id of FOLD_IDS) {
+    const art = FOLD_ART[id];
+    assert.ok(art.label.length > 0);
+    assert.match(art.icon.fill, /^M[\d .LZ-]+Z$/);
+    assert.ok(art.icon.creases.length > 0);
+    assert.match(art.glyph, /^M[\d .LZ-]+Z$/);
+    fills.add(art.icon.fill);
+    assert.equal(foldArt(id), art);
+  }
+  assert.equal(fills.size, FOLD_IDS.length, 'every fold looks different');
+  for (const bad of [null, undefined, '', 'jet', '__proto__', 'constructor']) {
+    assert.equal(foldArt(bad), FOLD_ART.dart, String(bad));
+  }
+});
+
+test('saved style: missing or corrupt values give the defaults', () => {
+  for (const raw of [null, undefined, '', 'not json', '{', '[]', '"dart"', '42', 'null']) {
+    assert.deepEqual(parseComposeStyle(raw), DEFAULT_COMPOSE_STYLE, String(raw));
+  }
+  assert.deepEqual(DEFAULT_COMPOSE_STYLE, { fold: 'dart', delivery: 'standard' });
+});
+
+test('saved style: unknown fold becomes dart, delivery read strictly', () => {
+  assert.deepEqual(parseComposeStyle('{"fold":"swallow","delivery":"express"}'), {
+    fold: 'swallow',
+    delivery: 'express',
+  });
+  assert.deepEqual(parseComposeStyle('{"fold":"jet","delivery":"express"}'), {
+    fold: 'dart',
+    delivery: 'express',
+  });
+  assert.deepEqual(parseComposeStyle('{"fold":"delta","delivery":"rocket"}'), {
+    fold: 'delta',
+    delivery: 'standard',
+  });
+  assert.deepEqual(parseComposeStyle('{"fold":7}'), DEFAULT_COMPOSE_STYLE);
+});
+
+test('saved style: Express falls back to Standard once it is no longer allowed', () => {
+  assert.equal(deliveryFor('express', true), 'express');
+  assert.equal(deliveryFor('express', false), 'standard');
+  assert.equal(deliveryFor('standard', true), 'standard');
+  assert.equal(deliveryFor('standard', false), 'standard');
+});
+
+test('saved style: saving keeps other keys (room for pen, ink and paper)', () => {
+  const merged = JSON.parse(
+    mergeComposeStyle('{"pen":"brush","fold":"dart"}', { fold: 'stunt', delivery: 'express' }),
+  );
+  assert.deepEqual(merged, { pen: 'brush', fold: 'stunt', delivery: 'express' });
+  assert.deepEqual(JSON.parse(mergeComposeStyle('corrupt', DEFAULT_COMPOSE_STYLE)), {
+    fold: 'dart',
+    delivery: 'standard',
+  });
+  assert.deepEqual(
+    parseComposeStyle(mergeComposeStyle(null, { fold: 'needle', delivery: 'standard' })),
+    {
+      fold: 'needle',
+      delivery: 'standard',
+    },
+  );
+});
+
+test('saved style: per-account key, cleared with the account', () => {
+  assert.equal(composeStyleKey('u1'), 'paper-trail:compose-style:u1');
+  const keys = [composeStyleKey('u1'), composeStyleKey('u2'), 'other:compose-style:u1'];
+  assert.deepEqual(appKeysForUser(keys, 'u1'), ['paper-trail:compose-style:u1']);
 });

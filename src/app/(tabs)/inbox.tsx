@@ -248,7 +248,12 @@ function OnTheWayCard({ entry, now, width }: { entry: InboxEntry; now: number; w
       }
       accessibilityLabel={`${entry.direction === 'sent' ? 'To' : 'From'} ${name}, ${eta}`}
       style={({ pressed }) => [styles.onTheWay, { width }, pressed && styles.pressed]}>
-      <PaperPlane width={30} fill={PaperColors.sky} style={styles.onTheWayIcon} />
+      <PaperPlane
+        width={30}
+        fill={PaperColors.sky}
+        fold={entry.message.fold}
+        style={styles.onTheWayIcon}
+      />
       <View style={styles.onTheWayText}>
         <ThemedText style={styles.onTheWayName} numberOfLines={1}>
           {name}
@@ -275,11 +280,13 @@ function Cubby({ hole }: { hole: Pigeonhole }) {
         })
       }
       style={({ pressed }) => [styles.cubby, pressed && styles.pressed]}>
+      {/* Each in its letter's fold: the newest in front, the next behind. */}
       {planes >= 2 ? (
         <PaperPlane
           width={48}
           fill={PaperColors.creamDeep}
           stroke={PaperColors.ink}
+          fold={hole.unreadFolds[1]}
           style={[styles.plane, styles.planeBack]}
         />
       ) : null}
@@ -288,6 +295,7 @@ function Cubby({ hole }: { hole: Pigeonhole }) {
           width={48}
           fill={PaperColors.cream}
           stroke={PaperColors.ink}
+          fold={hole.unreadFolds[0]}
           style={[styles.plane, styles.planeFront]}
         />
       ) : null}

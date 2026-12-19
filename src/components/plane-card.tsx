@@ -1,10 +1,12 @@
-// One plane as a card: direction, status, text preview and time. The
-// styling is the old Inbox list row's, now used on the person screen.
+// One plane as a card: the plane in its letter's fold, direction, status,
+// text preview and time. The styling is the old Inbox list row's, now used
+// on the person screen.
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { PaperPlane } from '@/components/paper-plane';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { Spacing } from '@/constants/theme';
+import { PaperColors, Spacing } from '@/constants/theme';
 import { formatArrival } from '@/lib/flight-time';
 import { hasLanded, remainingFlightMs, type InboxEntry } from '@/lib/messages';
 
@@ -31,26 +33,35 @@ export function PlaneCard({
       accessibilityRole="button"
       style={({ pressed }) => [pressed && styles.pressed]}>
       <ThemedView type="backgroundElement" style={styles.row}>
-        <View style={styles.rowHeader}>
-          <ThemedText type="default">
-            {direction === 'sent' ? 'You sent' : 'You received'}
-          </ThemedText>
-          <ThemedText
-            type="smallBold"
-            themeColor={landed && !unread ? 'textSecondary' : 'accentOnCard'}>
-            {status}
+        <PaperPlane
+          width={36}
+          fill={PaperColors.cream}
+          stroke={PaperColors.ink}
+          fold={message.fold}
+          style={styles.plane}
+        />
+        <View style={styles.text}>
+          <View style={styles.rowHeader}>
+            <ThemedText type="default">
+              {direction === 'sent' ? 'You sent' : 'You received'}
+            </ThemedText>
+            <ThemedText
+              type="smallBold"
+              themeColor={landed && !unread ? 'textSecondary' : 'accentOnCard'}>
+              {status}
+            </ThemedText>
+          </View>
+          {preview ? (
+            <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
+              {preview}
+            </ThemedText>
+          ) : null}
+          <ThemedText type="small" themeColor="textSecondary">
+            {landed
+              ? new Date(timestamp).toLocaleString()
+              : `${formatArrival(remainingFlightMs(message, now))} · sent ${new Date(timestamp).toLocaleString()}`}
           </ThemedText>
         </View>
-        {preview ? (
-          <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
-            {preview}
-          </ThemedText>
-        ) : null}
-        <ThemedText type="small" themeColor="textSecondary">
-          {landed
-            ? new Date(timestamp).toLocaleString()
-            : `${formatArrival(remainingFlightMs(message, now))} · sent ${new Date(timestamp).toLocaleString()}`}
-        </ThemedText>
       </ThemedView>
     </Pressable>
   );
@@ -58,8 +69,18 @@ export function PlaneCard({
 
 const styles = StyleSheet.create({
   row: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.three,
     padding: Spacing.three,
     borderRadius: Spacing.two,
+  },
+  plane: {
+    marginTop: Spacing.one,
+  },
+  text: {
+    flex: 1,
+    minWidth: 0,
     gap: Spacing.half,
   },
   rowHeader: {

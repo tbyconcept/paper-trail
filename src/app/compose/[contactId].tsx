@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Keyboard,
   KeyboardAvoidingView,
@@ -11,11 +11,16 @@ import {
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { FoldSheet } from '@/components/fold-sheet';
 import { HandwritingCanvas, type StrokeDocument } from '@/components/handwriting-canvas';
+import { PaperPlane } from '@/components/paper-plane';
+import { FOLD_ART } from '@/components/plane-folds';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { Fonts, PaperColors, Spacing } from '@/constants/theme';
+import { Fonts, inkAlpha, PaperColors, Spacing } from '@/constants/theme';
 import { useKeyboard } from '@/hooks/use-keyboard';
+import { useAuth } from '@/lib/auth-context';
+import { loadComposeStyle, saveComposeStyle } from '@/lib/compose-style';
 import { DEV_TIME_SCALES } from '@/lib/dev-tools';
 import {
   SendLimitExceededError,
@@ -24,6 +29,7 @@ import {
   type DeliveryMode,
   type SendOptions,
 } from '@/lib/messages';
+import { deliveryFor, DEFAULT_FOLD, type FoldId } from '@/lib/stationery-core';
 import { supabase } from '@/lib/supabase';
 
 type ComposeMode = 'typed' | 'handwritten';
@@ -44,8 +50,29 @@ export default function ComposeScreen() {
   const [deliveryMode, setDeliveryMode] = useState<DeliveryMode>('standard');
   // DEV-ONLY(time-scale)
   const [devTimeScale, setDevTimeScale] = useState(1);
+  // D6: the plane's fold, chosen in the Fold sheet from the bar.
+  const [fold, setFold] = useState<FoldId>(DEFAULT_FOLD);
+  const [foldSheetOpen, setFoldSheetOpen] = useState(false);
   const keyboard = useKeyboard();
   const insets = useSafeAreaInsets();
+  const { profile } = useAuth();
+
+  // Start from the last fold and delivery this account used on this
+  // device, unless the sender has already changed one.
+  const choseStyle = useRef(false);
+  const userId = profile?.id;
+  useEffect(() => {
+    if (!userId) return;
+    let cancelled = false;
+    loadComposeStyle(userId).then((style) => {
+      if (cancelled || choseStyle.current) return;
+      setFold(style.fold);
+      setDeliveryMode(style.delivery);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -77,6 +104,8 @@ export default function ComposeScreen() {
   }, []);
 
   const expressAvailable = sendOptions?.expressAvailable === true;
+  // A remembered Express counts only for an account that can use it.
+  const delivery = deliveryFor(deliveryMode, expressAvailable);
   // DEV-ONLY(time-scale): debug builds and dev testers only.
   const devTimeScaleAvailable = __DEV__ && sendOptions?.devTimeScaleAvailable === true;
 
@@ -89,12 +118,14 @@ export default function ComposeScreen() {
         contentType: mode,
         contentText: mode === 'typed' ? text.trim() : undefined,
         contentStrokes: mode === 'handwritten' ? (strokes ?? undefined) : undefined,
-        // D6: the pickers come later; until then every letter goes out in
-        // the defaults (Ballpoint for handwriting, Ink black, Plain, Dart).
-        stationery: {},
-        deliveryMode: expressAvailable ? deliveryMode : 'standard',
+        // D6: the fold from the bar. Pen, ink and paper pickers come later;
+        // until then those go out as the defaults (Ballpoint for
+        // handwriting, Ink black, Plain).
+        stationery: { fold },
+        deliveryMode: delivery,
         devTimeScale: devTimeScaleAvailable ? devTimeScale : 1,
       });
+      if (userId) void saveComposeStyle(userId, { fold, delivery });
       // from=compose: Tracking's Done then goes to the Inbox.
       router.replace({
         pathname: '/tracking/[messageId]',
@@ -111,6 +142,22 @@ export default function ComposeScreen() {
     }
   }
 
+  function chooseDelivery(next: DeliveryMode) {
+    choseStyle.current = true;
+    setDeliveryMode(next);
+  }
+
+  function openFoldSheet() {
+    Keyboard.dismiss();
+    setFoldSheetOpen(true);
+  }
+
+  function chooseFold(next: FoldId) {
+    choseStyle.current = true;
+    setFold(next);
+    setFoldSheetOpen(false);
+  }
+
   function chooseMode(next: ComposeMode) {
     // Leaving Type mode: put the keyboard away so Handwrite gets the whole
     // screen, exactly as before.
@@ -122,31 +169,23 @@ export default function ComposeScreen() {
   const isEmpty = mode === 'typed' ? text.trim().length === 0 : strokes === null;
 
   // Keyboard handling (Type mode). The message area is a ScrollView so a
-  // tap outside the input or a drag down puts the keyboard away; Send sits
-  // outside it, and KeyboardAvoidingView (iOS) / the visual-viewport inset
-  // (web) lift Send and the input above the keyboard. Android resizes the
-  // window itself. While the keyboard is up, the delivery options step
-  // aside so the input keeps its room on small screens (iPhone SE).
+  // tap outside the input or a drag down puts the keyboard away; Send and
+  // the bar sit outside it, and KeyboardAvoidingView (iOS) / the
+  // visual-viewport inset (web) lift them and the input above the keyboard.
+  // Android resizes the window itself. The bar is the last thing on the
+  // screen, so it sits directly on top of the keyboard while typing and at
+  // the bottom of the screen otherwise. While the keyboard is up, the
+  // delivery description and dev time scale step aside so the input keeps
+  // its room on small screens (iPhone SE).
   const typingWithKeyboard = mode === 'typed' && keyboard.visible;
 
   const deliveryOptions = (
     <>
+      {/* The Standard / Express choice itself is in the bar below. */}
       {expressAvailable ? (
         <ThemedView style={styles.optionGroup}>
-          <ThemedView style={styles.modeToggle} accessibilityRole="radiogroup">
-            <ModeButton
-              label="Standard"
-              active={deliveryMode === 'standard'}
-              onPress={() => setDeliveryMode('standard')}
-            />
-            <ModeButton
-              label="Express"
-              active={deliveryMode === 'express'}
-              onPress={() => setDeliveryMode('express')}
-            />
-          </ThemedView>
           <ThemedText type="small" themeColor="textSecondary">
-            {deliveryMode === 'standard'
+            {delivery === 'standard'
               ? 'Flies at 12 mph: across town in minutes, across the country in days.'
               : 'Arrives in under 12 minutes, however far. (Testing: dev accounts only.)'}
           </ThemedText>
@@ -238,15 +277,54 @@ export default function ComposeScreen() {
             disabled={sending || isEmpty}
             style={({ pressed }) => [
               styles.sendButton,
-              // The home-indicator inset only matters with the keyboard down.
-              { marginBottom: keyboard.visible ? Spacing.two : Spacing.three + insets.bottom },
               (pressed || sending || isEmpty) && styles.sendButtonDisabled,
             ]}>
             <ThemedText type="button" themeColor="onAccent">
               {sending ? 'Sending…' : 'Send'}
             </ThemedText>
           </Pressable>
+
+          {/* The bar: on top of the keyboard while typing, at the bottom
+              otherwise. Pen, Ink and Paper join Fold on the left later. */}
+          <ThemedView
+            style={[
+              styles.bar,
+              // The home-indicator inset only matters with the keyboard down.
+              { paddingBottom: keyboard.visible ? Spacing.one : Spacing.one + insets.bottom },
+            ]}>
+            <ThemedView style={styles.barTools}>
+              <Pressable
+                onPress={openFoldSheet}
+                accessibilityRole="button"
+                accessibilityLabel={`Fold: ${FOLD_ART[fold].label}`}
+                accessibilityHint="Choose the shape of your plane"
+                style={({ pressed }) => [styles.barButton, pressed && styles.pressed]}>
+                <PaperPlane width={30} fill={PaperColors.cream} stroke={PaperColors.ink} fold={fold} />
+                <ThemedText type="small">{FOLD_ART[fold].label}</ThemedText>
+              </Pressable>
+            </ThemedView>
+            {expressAvailable ? (
+              <ThemedView style={styles.deliveryToggle} accessibilityRole="radiogroup">
+                <DeliveryButton
+                  label="Standard"
+                  active={delivery === 'standard'}
+                  onPress={() => chooseDelivery('standard')}
+                />
+                <DeliveryButton
+                  label="Express"
+                  active={delivery === 'express'}
+                  onPress={() => chooseDelivery('express')}
+                />
+              </ThemedView>
+            ) : null}
+          </ThemedView>
         </KeyboardAvoidingView>
+        <FoldSheet
+          visible={foldSheetOpen}
+          fold={fold}
+          onChoose={chooseFold}
+          onClose={() => setFoldSheetOpen(false)}
+        />
       </SafeAreaView>
     </ThemedView>
   );
@@ -271,6 +349,32 @@ function ModeButton({
         type={active ? 'backgroundSelected' : 'backgroundElement'}
         style={styles.modeButton}>
         <ThemedText type="small">{label}</ThemedText>
+      </ThemedView>
+    </Pressable>
+  );
+}
+
+// Standard or Express, in the bar.
+function DeliveryButton({
+  label,
+  active,
+  onPress,
+}: {
+  label: string;
+  active: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="radio"
+      accessibilityState={{ checked: active }}
+      aria-checked={active}
+      style={({ pressed }) => [styles.deliveryPressable, pressed && styles.pressed]}>
+      <ThemedView
+        type={active ? 'backgroundSelected' : 'backgroundElement'}
+        style={styles.deliveryButton}>
+        <ThemedText type={active ? 'smallBold' : 'small'}>{label}</ThemedText>
       </ThemedView>
     </Pressable>
   );
@@ -390,6 +494,46 @@ const styles = StyleSheet.create({
   },
   inputLetter: {
     fontFamily: Fonts.letterFont,
+  },
+  // The slim bar along the bottom (above the keyboard while typing). Spans
+  // the full width: the body's side padding is undone and redone inside.
+  bar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.two,
+    marginHorizontal: -Spacing.four,
+    marginTop: -Spacing.one,
+    paddingHorizontal: Spacing.four,
+    paddingTop: Spacing.one,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: inkAlpha(0.25),
+  },
+  barTools: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.one,
+    flexShrink: 1,
+  },
+  barButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    minHeight: 44,
+    paddingRight: Spacing.two,
+  },
+  deliveryToggle: {
+    flexDirection: 'row',
+    gap: Spacing.one,
+  },
+  deliveryPressable: {
+    minHeight: 44,
+    justifyContent: 'center',
+  },
+  deliveryButton: {
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.two,
+    borderRadius: Spacing.two,
   },
   sendButton: {
     backgroundColor: PaperColors.gold,
