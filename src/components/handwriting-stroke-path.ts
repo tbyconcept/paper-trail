@@ -19,6 +19,10 @@ export type CapturedPoint = {
   pressure?: number;
   tiltX?: number;
   tiltY?: number;
+  // Milliseconds since the letter's first point (new letters only; older
+  // strokes don't have it). Not drawn yet: kept for replay and for pens
+  // whose look depends on speed.
+  t?: number;
 };
 
 export type CapturedStroke = {
@@ -37,25 +41,27 @@ const MIN_STROKE_WIDTH = 1;
 // Pencil-only fields widen/narrow the stroke around the base weight; finger
 // touches never carry pressure/tilt, so they always render at a flat
 // BASE_STROKE_WIDTH -- the "uniform stroke weight" finger fallback.
-export function strokeWidthForPoint(point: CapturedPoint): number {
-  if (point.pressure === undefined) return BASE_STROKE_WIDTH;
+export function strokeWidthForPoint(point: CapturedPoint, widthScale = 1): number {
+  if (point.pressure === undefined) return BASE_STROKE_WIDTH * widthScale;
   const pressureFactor = 0.4 + Math.max(0, Math.min(1, point.pressure)) * 1.3;
   const tiltMagnitude = Math.hypot(point.tiltX ?? 0, point.tiltY ?? 0);
   const tiltFactor = 1 + Math.min(1, tiltMagnitude / 90) * 0.35;
-  return Math.max(MIN_STROKE_WIDTH, BASE_STROKE_WIDTH * pressureFactor * tiltFactor);
+  return Math.max(MIN_STROKE_WIDTH, BASE_STROKE_WIDTH * pressureFactor * tiltFactor * widthScale);
 }
 
 // A stroked Path only ever has one strokeWidth for its whole length, which
 // can't taper. So instead we build a single filled polygon that traces both
 // edges of the stroke, each vertex offset from the centerline by that
 // point's own half-width -- that's what makes width vary point-to-point.
-export function buildStrokePath(points: CapturedPoint[]): SkPath | null {
+// widthScale thins or thickens the whole stroke (Pencil is a little
+// thinner than the Ballpoint's 1).
+export function buildStrokePath(points: CapturedPoint[], widthScale = 1): SkPath | null {
   if (points.length === 0) return null;
 
   if (points.length === 1) {
     const [p] = points;
     return Skia.PathBuilder.Make()
-      .addCircle(p.x, p.y, strokeWidthForPoint(p) / 2)
+      .addCircle(p.x, p.y, strokeWidthForPoint(p, widthScale) / 2)
       .build();
   }
 
@@ -74,7 +80,7 @@ export function buildStrokePath(points: CapturedPoint[]): SkPath | null {
     // Perpendicular to the local tangent.
     const nx = -dy;
     const ny = dx;
-    const halfWidth = strokeWidthForPoint(point) / 2;
+    const halfWidth = strokeWidthForPoint(point, widthScale) / 2;
     left.push({ x: point.x + nx * halfWidth, y: point.y + ny * halfWidth });
     right.push({ x: point.x - nx * halfWidth, y: point.y - ny * halfWidth });
   }

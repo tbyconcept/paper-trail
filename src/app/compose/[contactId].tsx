@@ -13,8 +13,17 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { FoldSheet } from '@/components/fold-sheet';
 import { HandwritingCanvas, type StrokeDocument } from '@/components/handwriting-canvas';
+import { LetterPaper } from '@/components/letter-paper';
 import { PaperPlane } from '@/components/paper-plane';
 import { FOLD_ART } from '@/components/plane-folds';
+import {
+  NoticeSheet,
+  StationeryPreview,
+  StationerySheet,
+  stationeryLabel,
+  type PickerKind,
+} from '@/components/stationery-sheet';
+import { Chevron, InkDot } from '@/components/stationery-swatches';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Fonts, inkAlpha, PaperColors, Spacing } from '@/constants/theme';
@@ -29,7 +38,18 @@ import {
   type DeliveryMode,
   type SendOptions,
 } from '@/lib/messages';
-import { deliveryFor, DEFAULT_FOLD, type FoldId } from '@/lib/stationery-core';
+import {
+  composeInk,
+  composeStationery,
+  DEFAULT_COMPOSE_STYLE,
+  deliveryFor,
+  isLocked,
+  letterLook,
+  type FoldId,
+  type FreeInk,
+  type FreePaper,
+  type FreePen,
+} from '@/lib/stationery-core';
 import { supabase } from '@/lib/supabase';
 
 type ComposeMode = 'typed' | 'handwritten';
@@ -50,15 +70,24 @@ export default function ComposeScreen() {
   const [deliveryMode, setDeliveryMode] = useState<DeliveryMode>('standard');
   // DEV-ONLY(time-scale)
   const [devTimeScale, setDevTimeScale] = useState(1);
-  // D6: the plane's fold, chosen in the Fold sheet from the bar.
-  const [fold, setFold] = useState<FoldId>(DEFAULT_FOLD);
-  const [foldSheetOpen, setFoldSheetOpen] = useState(false);
+  // D6: the letter's stationery, chosen from the bar. ink is the last
+  // ink picked (never graphite): Pencil writes in graphite whatever it is,
+  // and switching back to another pen brings it back.
+  const [pen, setPen] = useState<FreePen>(DEFAULT_COMPOSE_STYLE.pen);
+  const [ink, setInk] = useState<FreeInk>(DEFAULT_COMPOSE_STYLE.ink);
+  const [paper, setPaper] = useState<FreePaper>(DEFAULT_COMPOSE_STYLE.paper);
+  const [fold, setFold] = useState<FoldId>(DEFAULT_COMPOSE_STYLE.fold);
+  // The open sheet, if any: a picker, or Graphite's one-line note.
+  const [sheet, setSheet] = useState<PickerKind | 'fold' | 'graphite' | null>(null);
+  // How far the typed text has scrolled inside its box (Lined paper's
+  // rules move with it).
+  const [typedScrollY, setTypedScrollY] = useState(0);
   const keyboard = useKeyboard();
   const insets = useSafeAreaInsets();
   const { profile } = useAuth();
 
-  // Start from the last fold and delivery this account used on this
-  // device, unless the sender has already changed one.
+  // Start from the last pen, ink, paper, fold and delivery this account
+  // used on this device, unless the sender has already changed one.
   const choseStyle = useRef(false);
   const userId = profile?.id;
   useEffect(() => {
@@ -66,6 +95,9 @@ export default function ComposeScreen() {
     let cancelled = false;
     loadComposeStyle(userId).then((style) => {
       if (cancelled || choseStyle.current) return;
+      setPen(style.pen);
+      setInk(style.ink);
+      setPaper(style.paper);
       setFold(style.fold);
       setDeliveryMode(style.delivery);
     });
@@ -106,6 +138,10 @@ export default function ComposeScreen() {
   const expressAvailable = sendOptions?.expressAvailable === true;
   // A remembered Express counts only for an account that can use it.
   const delivery = deliveryFor(deliveryMode, expressAvailable);
+  const style = { pen, ink, paper, fold, delivery };
+  // What the letter looks like as it's written: the same rules the reader
+  // uses (letterLook), so Compose shows what the recipient will see.
+  const look = letterLook({ contentType: mode, pen, ink: composeInk(mode, style), paper, fold });
   // DEV-ONLY(time-scale): debug builds and dev testers only.
   const devTimeScaleAvailable = __DEV__ && sendOptions?.devTimeScaleAvailable === true;
 
@@ -118,14 +154,13 @@ export default function ComposeScreen() {
         contentType: mode,
         contentText: mode === 'typed' ? text.trim() : undefined,
         contentStrokes: mode === 'handwritten' ? (strokes ?? undefined) : undefined,
-        // D6: the fold from the bar. Pen, ink and paper pickers come later;
-        // until then those go out as the defaults (Ballpoint for
-        // handwriting, Ink black, Plain).
-        stationery: { fold },
+        // D6: the choices from the bar (typed letters send no pen; Pencil
+        // sends graphite).
+        stationery: composeStationery(mode, style),
         deliveryMode: delivery,
         devTimeScale: devTimeScaleAvailable ? devTimeScale : 1,
       });
-      if (userId) void saveComposeStyle(userId, { fold, delivery });
+      if (userId) void saveComposeStyle(userId, style);
       // from=compose: Tracking's Done then goes to the Inbox.
       router.replace({
         pathname: '/tracking/[messageId]',
@@ -147,15 +182,26 @@ export default function ComposeScreen() {
     setDeliveryMode(next);
   }
 
-  function openFoldSheet() {
+  function openSheet(next: PickerKind | 'fold' | 'graphite') {
     Keyboard.dismiss();
-    setFoldSheetOpen(true);
+    setSheet(next);
   }
 
   function chooseFold(next: FoldId) {
     choseStyle.current = true;
     setFold(next);
-    setFoldSheetOpen(false);
+    setSheet(null);
+  }
+
+  // From the Pen, Ink and Paper sheets. Locked (Shop) ids never get here:
+  // the sheet shows "Coming soon" instead; the check is belt and braces.
+  function chooseStationery(kind: PickerKind, id: string) {
+    if (isLocked(kind, id)) return;
+    choseStyle.current = true;
+    if (kind === 'pen') setPen(id as FreePen);
+    else if (kind === 'ink' && id !== 'graphite') setInk(id as FreeInk);
+    else if (kind === 'paper') setPaper(id as FreePaper);
+    setSheet(null);
   }
 
   function chooseMode(next: ComposeMode) {
@@ -246,22 +292,41 @@ export default function ComposeScreen() {
               contentContainerStyle={styles.typedContent}
               keyboardShouldPersistTaps="handled"
               keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}>
-              <TextInput
-                // The letter is in the letter font; the placeholder (shown
-                // only while empty) stays in the interface font.
-                style={[styles.input, text.length > 0 && styles.inputLetter]}
-                placeholder="Write your message…"
-                placeholderTextColor={PaperColors.pencil}
-                multiline
-                scrollEnabled
-                value={text}
-                onChangeText={setText}
-              />
+              {/* The letter's paper, with the text in its ink. */}
+              <LetterPaper
+                paper={look.paper}
+                paperColor={look.paperColor}
+                lineHeight={INPUT_LINE_HEIGHT}
+                firstLineTop={Spacing.two}
+                scrollY={typedScrollY}
+                style={styles.paper}>
+                <TextInput
+                  // The letter is in the letter font; the placeholder (shown
+                  // only while empty) stays in the interface font.
+                  style={[
+                    styles.input,
+                    { color: look.inkColor },
+                    text.length > 0 && styles.inputLetter,
+                  ]}
+                  placeholder="Write your message…"
+                  placeholderTextColor={PaperColors.mutedText}
+                  multiline
+                  scrollEnabled
+                  value={text}
+                  onChangeText={setText}
+                  onScroll={(e) => setTypedScrollY(e.nativeEvent.contentOffset.y)}
+                />
+              </LetterPaper>
               {typingWithKeyboard ? null : deliveryOptions}
             </ScrollView>
           ) : (
             <>
-              <HandwritingCanvas onChangeStrokes={setStrokes} />
+              <HandwritingCanvas
+                onChangeStrokes={setStrokes}
+                penColor={look.inkColor}
+                pen={look.pen}
+                paper={look.paper}
+              />
               {deliveryOptions}
             </>
           )}
@@ -285,24 +350,52 @@ export default function ComposeScreen() {
           </Pressable>
 
           {/* The bar: on top of the keyboard while typing, at the bottom
-              otherwise. Pen, Ink and Paper join Fold on the left later. */}
+              otherwise. Pen (Handwrite only), Ink, Paper and Fold; it
+              scrolls sideways if they don't all fit. Standard / Express,
+              for accounts that can use Express, gets its own line so it
+              is never pushed out of view. */}
           <ThemedView
             style={[
               styles.bar,
               // The home-indicator inset only matters with the keyboard down.
               { paddingBottom: keyboard.visible ? Spacing.one : Spacing.one + insets.bottom },
             ]}>
-            <ThemedView style={styles.barTools}>
-              <Pressable
-                onPress={openFoldSheet}
-                accessibilityRole="button"
-                accessibilityLabel={`Fold: ${FOLD_ART[fold].label}`}
-                accessibilityHint="Choose the shape of your plane"
-                style={({ pressed }) => [styles.barButton, pressed && styles.pressed]}>
-                <PaperPlane width={30} fill={PaperColors.cream} stroke={PaperColors.ink} fold={fold} />
-                <ThemedText type="small">{FOLD_ART[fold].label}</ThemedText>
-              </Pressable>
-            </ThemedView>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={styles.barTools}>
+              {mode === 'handwritten' ? (
+                <BarButton
+                  caption="Pen"
+                  label={stationeryLabel('pen', pen)}
+                  onPress={() => openSheet('pen')}
+                  preview={<StationeryPreview kind="pen" id={pen} ink={ink} size={24} />}
+                />
+              ) : null}
+              <BarButton
+                caption="Ink"
+                label={stationeryLabel('ink', look.ink)}
+                hint={look.ink === 'graphite' ? 'Pencil always writes in graphite' : undefined}
+                onPress={() => openSheet(look.ink === 'graphite' ? 'graphite' : 'ink')}
+                preview={<InkDot ink={look.ink} size={18} />}
+              />
+              <BarButton
+                caption="Paper"
+                label={stationeryLabel('paper', paper)}
+                onPress={() => openSheet('paper')}
+                preview={<StationeryPreview kind="paper" id={paper} ink={ink} size={24} />}
+              />
+              <BarButton
+                caption="Fold"
+                label={FOLD_ART[fold].label}
+                hint="Choose the shape of your plane"
+                onPress={() => openSheet('fold')}
+                preview={
+                  <PaperPlane width={28} fill={PaperColors.cream} stroke={PaperColors.ink} fold={fold} />
+                }
+              />
+            </ScrollView>
             {expressAvailable ? (
               <ThemedView style={styles.deliveryToggle} accessibilityRole="radiogroup">
                 <DeliveryButton
@@ -320,10 +413,27 @@ export default function ComposeScreen() {
           </ThemedView>
         </KeyboardAvoidingView>
         <FoldSheet
-          visible={foldSheetOpen}
+          visible={sheet === 'fold'}
           fold={fold}
           onChoose={chooseFold}
-          onClose={() => setFoldSheetOpen(false)}
+          onClose={() => setSheet(null)}
+        />
+        {(['pen', 'ink', 'paper'] as const).map((kind) => (
+          <StationerySheet
+            key={kind}
+            kind={kind}
+            visible={sheet === kind}
+            value={kind === 'pen' ? pen : kind === 'ink' ? ink : paper}
+            ink={ink}
+            onChoose={(id) => chooseStationery(kind, id)}
+            onClose={() => setSheet(null)}
+          />
+        ))}
+        <NoticeSheet
+          visible={sheet === 'graphite'}
+          title="Graphite"
+          line="Pencil always writes in graphite."
+          onClose={() => setSheet(null)}
         />
       </SafeAreaView>
     </ThemedView>
@@ -350,6 +460,42 @@ function ModeButton({
         style={styles.modeButton}>
         <ThemedText type="small">{label}</ThemedText>
       </ThemedView>
+    </Pressable>
+  );
+}
+
+// One of the bar's buttons: a preview of the current choice, a small
+// caption above its name, and a chevron (it opens a sheet).
+function BarButton({
+  caption,
+  label,
+  preview,
+  hint,
+  onPress,
+}: {
+  caption: string;
+  label: string;
+  preview: React.ReactNode;
+  hint?: string;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`${caption}: ${label}`}
+      accessibilityHint={hint}
+      style={({ pressed }) => [styles.barButton, pressed && styles.pressed]}>
+      {preview}
+      <ThemedView style={styles.barText}>
+        <ThemedText themeColor="textSecondary" style={styles.barCaption}>
+          {caption}
+        </ThemedText>
+        <ThemedText type="small" numberOfLines={1}>
+          {label}
+        </ThemedText>
+      </ThemedView>
+      <Chevron />
     </Pressable>
   );
 }
@@ -412,6 +558,9 @@ function ScaleChip({
     </Pressable>
   );
 }
+
+// The typed letter's line height; Lined paper's rules use the same.
+const INPUT_LINE_HEIGHT = 26;
 
 const styles = StyleSheet.create({
   container: {
@@ -481,6 +630,13 @@ const styles = StyleSheet.create({
   optionGroup: {
     gap: Spacing.one,
   },
+  // The letter's paper under the typed text.
+  paper: {
+    flex: 1,
+    minHeight: 96,
+    borderRadius: Spacing.three,
+    overflow: 'hidden',
+  },
   input: {
     flex: 1,
     // Room for a few lines even when a small screen with the keyboard up
@@ -488,9 +644,11 @@ const styles = StyleSheet.create({
     minHeight: 96,
     fontFamily: Fonts.body,
     fontSize: 18,
-    lineHeight: 26,
+    lineHeight: INPUT_LINE_HEIGHT,
     textAlignVertical: 'top',
     paddingTop: Spacing.two,
+    paddingBottom: Spacing.two,
+    paddingHorizontal: Spacing.three,
   },
   inputLetter: {
     fontFamily: Fonts.letterFont,
@@ -498,13 +656,9 @@ const styles = StyleSheet.create({
   // The slim bar along the bottom (above the keyboard while typing). Spans
   // the full width: the body's side padding is undone and redone inside.
   bar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: Spacing.two,
+    gap: Spacing.one,
     marginHorizontal: -Spacing.four,
     marginTop: -Spacing.one,
-    paddingHorizontal: Spacing.four,
     paddingTop: Spacing.one,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: inkAlpha(0.25),
@@ -513,24 +667,36 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.one,
-    flexShrink: 1,
+    paddingHorizontal: Spacing.three,
   },
   barButton: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.two,
     minHeight: 44,
-    paddingRight: Spacing.two,
+    paddingVertical: Spacing.one,
+    paddingHorizontal: Spacing.two,
+    borderRadius: Spacing.two,
+  },
+  barText: {
+    backgroundColor: 'transparent',
+  },
+  barCaption: {
+    fontSize: 11,
+    lineHeight: 13,
   },
   deliveryToggle: {
     flexDirection: 'row',
     gap: Spacing.one,
+    paddingHorizontal: Spacing.four,
   },
   deliveryPressable: {
+    flex: 1,
     minHeight: 44,
     justifyContent: 'center',
   },
   deliveryButton: {
+    alignItems: 'center',
     paddingHorizontal: Spacing.three,
     paddingVertical: Spacing.two,
     borderRadius: Spacing.two,
