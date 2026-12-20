@@ -3,15 +3,15 @@ import { StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { PaperColors } from '@/constants/theme';
-
-import { ZONES, type FlightEventType } from './flight-zones';
+import { LEGEND_LABELS, type StoryMarkerType } from '@/lib/flight-story';
 
 // Key for the flight card's marks, drawn with plain views (not Skia) so it
 // needs no CanvasKit on web. Symbols mirror flight-canvas-impl.tsx: keep
 // colors/shapes in step if the canvas changes. Start/end markers aren't
 // listed -- their own labels ("You" / a name) already say what they are.
+// Story kinds are listed only when this flight has passed one.
 
-const ZONE_SYMBOLS: Record<FlightEventType, () => JSX.Element> = {
+const MARKER_SYMBOLS: Record<StoryMarkerType, () => JSX.Element> = {
   tree: () => (
     <View style={styles.treeBox}>
       <View style={styles.treeOutline} />
@@ -20,11 +20,11 @@ const ZONE_SYMBOLS: Record<FlightEventType, () => JSX.Element> = {
   ),
   bird: () => <View style={[styles.dot, { backgroundColor: PaperColors.ink }]} />,
   wind: () => <View style={[styles.dot, styles.outlined, { backgroundColor: PaperColors.sky }]} />,
-  rain: () => <View style={[styles.bar, styles.rainBar]} />,
+  rain: () => <View style={[styles.dot, styles.outlined, { backgroundColor: PaperColors.rain }]} />,
   thermal: () => <View style={styles.chevron} />,
 };
 
-const ITEMS: { key: string; label: string; symbol: () => JSX.Element }[] = [
+const BASE_ITEMS: { key: string; label: string; symbol: () => JSX.Element }[] = [
   {
     key: 'route',
     label: 'Route',
@@ -37,18 +37,22 @@ const ITEMS: { key: string; label: string; symbol: () => JSX.Element }[] = [
     ),
   },
   { key: 'flown', label: 'Flown', symbol: () => <View style={[styles.bar, styles.flownBar]} /> },
-  ...ZONES.map((zone) => ({ key: zone.type, label: zone.legendLabel, symbol: ZONE_SYMBOLS[zone.type] })),
 ];
 
-const SUMMARY =
-  'Legend: dotted line, route. Red line, distance flown. ' +
-  ZONES.map((zone) => zone.legendLabel).join(', ') +
-  ' mark events along the way.';
+export function legendSummary(types: readonly StoryMarkerType[]): string {
+  const base = 'Legend: dotted line, route. Red line, distance flown.';
+  if (types.length === 0) return base;
+  return `${base} ${types.map((type) => LEGEND_LABELS[type]).join(', ')} mark moments along the way.`;
+}
 
-export function FlightLegend() {
+export function FlightLegend({ types }: { types: readonly StoryMarkerType[] }) {
+  const items = [
+    ...BASE_ITEMS,
+    ...types.map((type) => ({ key: type, label: LEGEND_LABELS[type], symbol: MARKER_SYMBOLS[type] })),
+  ];
   return (
-    <View style={styles.legend} accessible accessibilityLabel={SUMMARY}>
-      {ITEMS.map((item) => (
+    <View style={styles.legend} accessible accessibilityLabel={legendSummary(types)}>
+      {items.map((item) => (
         <View key={item.key} style={styles.item}>
           <View style={styles.symbolBox}>{item.symbol()}</View>
           <ThemedText type="small" style={styles.label}>
@@ -101,10 +105,6 @@ const styles = StyleSheet.create({
     // Matches the trail: postal red, not the gold accent (see flight-canvas-impl.tsx).
     height: 3,
     backgroundColor: PaperColors.postalRed,
-  },
-  rainBar: {
-    height: 5,
-    backgroundColor: PaperColors.rain,
   },
   dotted: {
     flexDirection: 'row',

@@ -10,38 +10,20 @@ import {
 } from '@shopify/react-native-skia';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View, type LayoutChangeEvent } from 'react-native';
-import {
-  type DerivedValue,
-  type FrameInfo,
-  runOnJS,
-  useDerivedValue,
-  useFrameCallback,
-  useSharedValue,
-} from 'react-native-reanimated';
+import { type FrameInfo, useDerivedValue, useFrameCallback, useSharedValue } from 'react-native-reanimated';
 
 import { ThemedText } from '@/components/themed-text';
 import { PaperColors } from '@/constants/theme';
+import { nextShownProgress, type FlightTiming } from '@/lib/flight-progress';
+import type { StoryMarker, StoryMarkerType } from '@/lib/flight-story';
 
-import {
-  BIRD_RANGE,
-  RAIN_RANGE,
-  THERMAL_RANGE,
-  TREE_RANGE,
-  WIND_RANGE,
-  ZONES,
-  type FlightEvent,
-  type FlightEventType,
-} from './flight-zones';
 import { foldArt } from './plane-folds';
 
-// Re-exported for existing consumers (flight-canvas.tsx/.web.tsx,
-// Tracking) -- the zone data/types themselves now live in flight-zones.ts,
-// shared with Tracking's flight-log backfill for an already-landed message.
-export type { FlightEvent, FlightEventType };
-
 export type FlightCanvasProps = {
-  departedAtMs: number;
-  durationMs: number;
+  // The server's timing (src/lib/flight-progress.ts). The plane's shown
+  // progress never goes down while this canvas is mounted, even when a
+  // refreshed timing would put it a hair behind.
+  timing: FlightTiming;
   landed: boolean;
   // What to show at the route's start (sender) and end (recipient), from
   // flightEndpoints() in src/lib/flight-labels.ts. null = that person's
@@ -51,7 +33,9 @@ export type FlightCanvasProps = {
   end: FlightEndpoint | null;
   // The letter's fold (messages.fold): the shape of the plane on the route.
   fold?: string | null;
-  onEvent?: (event: FlightEvent) => void;
+  // Story moments the plane has already passed (from get_flight_log). Only
+  // these are marked: nothing ahead of the plane is ever drawn.
+  markers: readonly StoryMarker[];
 };
 
 export type FlightEndpoint = {
@@ -82,11 +66,17 @@ const HIDDEN_START_FADE: { from: number; to: number; opacity: number }[] = [
   { from: 0.08, to: 0.12, opacity: 0.3 },
 ];
 
-// Zone markers (tree, bird dot, wind dot, updraft chevron) get a constant,
-// full-opacity ink outline (7.97:1 on the card's paperDark) so they stay
-// visible at 3:1+ while their fill fades to show progress -- sky (1.77:1),
-// pencil (2.11:1), and any fill dimmed to 30% fall short on their own.
+// Story markers (tree, bird dot, wind dot, rain dot, updraft chevron) get a
+// constant, full-opacity ink outline (7.97:1 on the card's paperDark) so they
+// stay visible at 3:1+ -- sky (1.77:1), pencil (2.11:1) and a 70% fill fall
+// short on their own.
 const MARKER_OUTLINE_WIDTH = 1;
+// Every marker is behind the plane (reached), so they share one fill opacity.
+const MARKER_FILL_OPACITY = 0.7;
+// A moment's little animation (tree bump, birds, wobble, updraft) plays while
+// the plane is within this much progress after it -- at least 4 seconds.
+const EFFECT_SPAN = 0.03;
+const EFFECT_MIN_MS = 4000;
 
 // This module (and everything it imports) must not be evaluated until Skia
 // is actually ready to use. On native that's always true. On web, the
@@ -155,8 +145,9 @@ type Geometry = {
   contour: SkContourMeasure;
   start: Point;
   end: Point;
-  markers: Record<FlightEventType, Point>;
 };
+
+type MarkerPoint = { id: string; type: StoryMarkerType; at: number; x: number; y: number };
 
 function buildGeometry(width: number, height: number): Geometry | null {
   if (width <= 0 || height <= 0) return null;
@@ -182,33 +173,16 @@ function buildGeometry(width: number, height: number): Geometry | null {
   if (!contour) return null;
   const length = contour.length();
 
-  const markers = Object.fromEntries(
-    ZONES.map((zone) => {
-      const mid = (zone.range[0] + zone.range[1]) / 2;
-      const [pos] = contour.getPosTan(mid * length);
-      return [zone.type, { x: pos.x, y: pos.y }];
-    }),
-  ) as Record<FlightEventType, { x: number; y: number }>;
-
   return {
     path,
     length,
     contour,
     start: { x: originX, y: originY },
     end: { x: destX, y: destY },
-    markers,
   };
 }
 
-export default function FlightCanvasImpl({
-  departedAtMs,
-  durationMs,
-  landed,
-  start,
-  end,
-  fold,
-  onEvent,
-}: FlightCanvasProps) {
+export default function FlightCanvasImpl({ timing, landed, start, end, fold, markers }: FlightCanvasProps) {
   // Size comes from the wrapping View's onLayout, not Skia's
   // useCanvasSize(): that measures once on mount, so it went stale when the
   // in-flow start label below the canvas appeared after the flight view
@@ -222,6 +196,14 @@ export default function FlightCanvasImpl({
   }, []);
 
   const geometry = useMemo(() => buildGeometry(size.width, size.height), [size.width, size.height]);
+  const markerPoints = useMemo<MarkerPoint[]>(() => {
+    if (!geometry) return [];
+    return markers.map((marker) => {
+      const [pos] = geometry.contour.getPosTan(marker.at * geometry.length);
+      return { id: marker.id, type: marker.type, at: marker.at, x: pos.x, y: pos.y };
+    });
+  }, [geometry, markers]);
+  const effectSpan = Math.max(EFFECT_SPAN, EFFECT_MIN_MS / Math.max(1, timing.durationMs));
 
   const planePath = useMemo(() => buildPlanePath(fold), [fold]);
   const shapes = useMemo(
@@ -238,96 +220,54 @@ export default function FlightCanvasImpl({
   const planeX = useSharedValue(0);
   const planeY = useSharedValue(0);
   const planeAngle = useSharedValue(0);
-  const smear = useSharedValue(0);
   const thermalScale = useSharedValue(1);
   const birdAmount = useSharedValue(0);
-
-  const treeFired = useSharedValue(false);
-  const birdFired = useSharedValue(false);
-  const windFired = useSharedValue(false);
-  const rainFired = useSharedValue(false);
-  const thermalFired = useSharedValue(false);
-
-  const reportEvent = useCallback(
-    (type: FlightEventType, label: string) => {
-      onEvent?.({ type, label, at: Date.now() });
-    },
-    [onEvent],
-  );
+  const birdX = useSharedValue(0);
+  const birdY = useSharedValue(0);
 
   const frameWorklet = useCallback((frameInfo: FrameInfo) => {
     'worklet';
     if (!geometry) return;
 
-    const t = Math.max(0, Math.min(1, (Date.now() - departedAtMs) / durationMs));
+    // Never less than the last frame showed (see FlightCanvasProps.timing).
+    const t = nextShownProgress(progress.value, timing, Date.now());
     progress.value = t;
-
-    const inTree = t >= TREE_RANGE[0] && t <= TREE_RANGE[1];
-    const inBird = t >= BIRD_RANGE[0] && t <= BIRD_RANGE[1];
-    const inWind = t >= WIND_RANGE[0] && t <= WIND_RANGE[1];
-    const inRain = t >= RAIN_RANGE[0] && t <= RAIN_RANGE[1];
-    const inThermal = t >= THERMAL_RANGE[0] && t <= THERMAL_RANGE[1];
 
     const [pos, tan] = geometry.contour.getPosTan(t * geometry.length);
     let x = pos.x;
     let y = pos.y;
     let angle = (Math.atan2(tan.y, tan.x) * 180) / Math.PI;
+    let bird = 0;
+    let lift = false;
 
-    if (inTree) {
-      const local = (t - TREE_RANGE[0]) / (TREE_RANGE[1] - TREE_RANGE[0]);
-      y += Math.sin(local * Math.PI) * 6;
-      if (!treeFired.value) {
-        treeFired.value = true;
-        runOnJS(reportEvent)('tree', ZONES[0].label);
+    // A short flourish just after each moment the plane has passed.
+    for (const marker of markerPoints) {
+      if (t < marker.at || t > marker.at + effectSpan) continue;
+      const local = (t - marker.at) / effectSpan;
+      if (marker.type === 'tree') {
+        y += Math.sin(local * Math.PI) * 6;
+      } else if (marker.type === 'bird') {
+        bird = Math.sin(local * Math.PI);
+        birdX.value = marker.x;
+        birdY.value = marker.y;
+      } else if (marker.type === 'wind') {
+        const wobble = Math.sin(frameInfo.timestamp / 140) * 10 * Math.sin(local * Math.PI);
+        const perp = ((angle + 90) * Math.PI) / 180;
+        x += Math.cos(perp) * wobble;
+        y += Math.sin(perp) * wobble;
+        angle += Math.sin(frameInfo.timestamp / 110) * 8 * Math.sin(local * Math.PI);
+      } else if (marker.type === 'thermal') {
+        lift = true;
       }
     }
 
-    if (inBird) {
-      const local = (t - BIRD_RANGE[0]) / (BIRD_RANGE[1] - BIRD_RANGE[0]);
-      birdAmount.value = Math.sin(local * Math.PI);
-      if (!birdFired.value) {
-        birdFired.value = true;
-        runOnJS(reportEvent)('bird', ZONES[1].label);
-      }
-    } else {
-      birdAmount.value = 0;
-    }
-
-    if (inWind) {
-      const wobble = Math.sin(frameInfo.timestamp / 140) * 10;
-      const perp = ((angle + 90) * Math.PI) / 180;
-      x += Math.cos(perp) * (14 + wobble);
-      y += Math.sin(perp) * (14 + wobble);
-      angle += Math.sin(frameInfo.timestamp / 110) * 8;
-      if (!windFired.value) {
-        windFired.value = true;
-        runOnJS(reportEvent)('wind', ZONES[2].label);
-      }
-    }
-
-    if (inRain) {
-      smear.value = Math.min(1, smear.value + (frameInfo.timeSincePreviousFrame ?? 16) / 4000);
-      if (!rainFired.value) {
-        rainFired.value = true;
-        runOnJS(reportEvent)('rain', ZONES[3].label);
-      }
-    }
-
-    if (inThermal) {
-      thermalScale.value = 1.3;
-      if (!thermalFired.value) {
-        thermalFired.value = true;
-        runOnJS(reportEvent)('thermal', ZONES[4].label);
-      }
-    } else {
-      thermalScale.value += (1 - thermalScale.value) * 0.08;
-    }
-
+    birdAmount.value = bird;
+    thermalScale.value = lift ? 1.3 : thermalScale.value + (1 - thermalScale.value) * 0.08;
     planeX.value = x;
     planeY.value = y;
     planeAngle.value = angle;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [geometry, departedAtMs, durationMs, reportEvent]);
+  }, [geometry, timing, markerPoints, effectSpan]);
 
   const frameCallback = useFrameCallback(frameWorklet, true);
 
@@ -361,7 +301,6 @@ export default function FlightCanvasImpl({
     planeY.value = pos.y;
     planeAngle.value = (Math.atan2(tan.y, tan.x) * 180) / Math.PI;
     thermalScale.value = 1;
-    smear.value = 1;
     birdAmount.value = 0;
     /* eslint-enable react-hooks/immutability */
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -378,25 +317,11 @@ export default function FlightCanvasImpl({
     Math.max(0, Math.min(1, (thermalScale.value - 1) / 0.3)),
   );
 
-  const rainOverlayEnd = useDerivedValue(() =>
-    Math.max(RAIN_RANGE[0], Math.min(progress.value, RAIN_RANGE[1])),
-  );
-
-  const birdMarker = geometry?.markers.bird;
   const birdTransform = useDerivedValue(() => [
-    { translateX: (birdMarker?.x ?? 0) - 30 + birdAmount.value * 60 },
-    { translateY: (birdMarker?.y ?? 0) - 22 - birdAmount.value * 10 },
+    { translateX: birdX.value - 30 + birdAmount.value * 60 },
+    { translateY: birdY.value - 22 - birdAmount.value * 10 },
   ]);
   const birdOpacity = useDerivedValue(() => birdAmount.value);
-
-  const treeMarkerOpacity = useDerivedValue<number>(() => (progress.value >= TREE_RANGE[0] ? 1 : 0.35));
-  const birdMarkerOpacity = useDerivedValue(() => (progress.value >= BIRD_RANGE[1] ? 0.7 : 0.3));
-  const windMarkerOpacity = useDerivedValue(() =>
-    progress.value >= WIND_RANGE[0] ? (progress.value >= WIND_RANGE[1] ? 0.7 : 1) : 0.3,
-  );
-  const thermalMarkerOpacity = useDerivedValue<number>(() =>
-    progress.value >= THERMAL_RANGE[1] ? 0.7 : progress.value >= THERMAL_RANGE[0] ? 1 : 0.3,
-  );
 
   return (
     <View style={styles.root}>
@@ -437,53 +362,9 @@ export default function FlightCanvasImpl({
                 end={progress}
               />
 
-              {/* Rain-smeared segment of the trail, accumulates and stays */}
-              <Path
-                path={geometry.path}
-                style="stroke"
-                strokeWidth={5}
-                color={PaperColors.rain}
-                opacity={smear}
-                start={RAIN_RANGE[0]}
-                end={rainOverlayEnd}
-              />
-
-              <TreeMarker point={geometry.markers.tree} treePath={shapes.tree} opacity={treeMarkerOpacity} />
-              <Circle
-                cx={geometry.markers.bird.x}
-                cy={geometry.markers.bird.y}
-                r={4}
-                color={PaperColors.ink}
-                opacity={birdMarkerOpacity}
-              />
-              <Circle
-                cx={geometry.markers.bird.x}
-                cy={geometry.markers.bird.y}
-                r={4}
-                style="stroke"
-                strokeWidth={MARKER_OUTLINE_WIDTH}
-                color={PaperColors.ink}
-              />
-              <Circle
-                cx={geometry.markers.wind.x}
-                cy={geometry.markers.wind.y}
-                r={4}
-                color={PaperColors.sky}
-                opacity={windMarkerOpacity}
-              />
-              <Circle
-                cx={geometry.markers.wind.x}
-                cy={geometry.markers.wind.y}
-                r={4}
-                style="stroke"
-                strokeWidth={MARKER_OUTLINE_WIDTH}
-                color={PaperColors.ink}
-              />
-              <ChevronMarker
-                point={geometry.markers.thermal}
-                chevronPath={shapes.chevron}
-                opacity={thermalMarkerOpacity}
-              />
+              {markerPoints.map((marker) => (
+                <StoryMarkerMark key={marker.id} marker={marker} shapes={shapes} />
+              ))}
 
               {/* Route endpoints: sender (hollow ring) and recipient (postmark),
                   each only if that person's location isn't hidden from the viewer */}
@@ -610,17 +491,39 @@ function EndpointLabel({
   );
 }
 
-function TreeMarker({
-  point,
-  treePath,
-  opacity,
+function StoryMarkerMark({
+  marker,
+  shapes,
 }: {
-  point: Point;
-  treePath: SkPath;
-  opacity: DerivedValue<number>;
+  marker: MarkerPoint;
+  shapes: { tree: SkPath; chevron: SkPath };
 }) {
+  if (marker.type === 'tree') {
+    return <TreeMarker point={marker} treePath={shapes.tree} opacity={MARKER_FILL_OPACITY} />;
+  }
+  if (marker.type === 'thermal') {
+    return <ChevronMarker point={marker} chevronPath={shapes.chevron} opacity={MARKER_FILL_OPACITY} />;
+  }
+  const fill =
+    marker.type === 'bird' ? PaperColors.ink : marker.type === 'wind' ? PaperColors.sky : PaperColors.rain;
+  return (
+    <Group>
+      <Circle cx={marker.x} cy={marker.y} r={4} color={fill} opacity={MARKER_FILL_OPACITY} />
+      <Circle
+        cx={marker.x}
+        cy={marker.y}
+        r={4}
+        style="stroke"
+        strokeWidth={MARKER_OUTLINE_WIDTH}
+        color={PaperColors.ink}
+      />
+    </Group>
+  );
+}
+
+function TreeMarker({ point, treePath, opacity }: { point: Point; treePath: SkPath; opacity: number }) {
   const transform = useMemo(() => [{ translateX: point.x }, { translateY: point.y }], [point.x, point.y]);
-  // Fill fades with progress; the ink outline stays at full opacity (3:1+).
+  // The fill is softened; the ink outline stays at full opacity (3:1+).
   return (
     <Group transform={transform}>
       <Path path={treePath} color={PaperColors.pencil} style="fill" opacity={opacity} />
@@ -635,19 +538,11 @@ function TreeMarker({
   );
 }
 
-function ChevronMarker({
-  point,
-  chevronPath,
-  opacity,
-}: {
-  point: Point;
-  chevronPath: SkPath;
-  opacity: DerivedValue<number>;
-}) {
+function ChevronMarker({ point, chevronPath, opacity }: { point: Point; chevronPath: SkPath; opacity: number }) {
   const transform = useMemo(() => [{ translateX: point.x }, { translateY: point.y }], [point.x, point.y]);
   // Outline: a wider ink stroke at full opacity, then the middle knocked
-  // back out in the card color (paperDark), then the ochre stroke on top,
-  // which fades with progress. Leaves a 1px ink edge either side, and the
+  // back out in the card color (paperDark), then the softened ochre stroke
+  // on top. Leaves a 1px ink edge either side, and the
   // faded ochre reads against the card rather than against the ink.
   return (
     <Group transform={transform}>

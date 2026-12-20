@@ -126,6 +126,7 @@ insert into public.flight_events (message_id, event_type, progress_at_trigger)
 select id, 'wind', 0.3 from public.messages
 where sender_id = :P or recipient_id = :P or (sender_id = :Q and recipient_id = :R);
 insert into tst.p_msgs select id from public.messages where sender_id = :P or recipient_id = :P;
+select tst.check('P''s planes have flight state', (select (count(*) = (select count(*) from tst.p_msgs))::text from public.message_flight_state where message_id in (select id from tst.p_msgs)), 'true');
 select tst.check('P''s planes have routes', (select (count(*) > 0)::text from public.message_routes where message_id in (select id from tst.p_msgs)), 'true');
 -- contacts: P->Q accepted, P->R blocked, plus the rows hellos create
 -- (sender->recipient accepted, recipient->sender pending): P->S, P->T;
@@ -152,6 +153,8 @@ select tst.check('planes sent by P gone (delivered + in flight + hello)', (selec
 select tst.check('planes to P gone (incl. T''s waiting hello)', (select count(*)::text from public.messages where recipient_id = :P), '0');
 select tst.check('routes of P''s planes gone', (select count(*)::text from public.message_routes where message_id in (select id from tst.p_msgs)), '0');
 select tst.check('flight events of P''s planes gone', (select count(*)::text from public.flight_events where message_id in (select id from tst.p_msgs)), '0');
+select tst.check('flight state of P''s planes gone', (select count(*)::text from public.message_flight_state where message_id in (select id from tst.p_msgs)), '0');
+select tst.check('no flight state without its letter', (select count(*)::text from public.message_flight_state s where not exists (select 1 from public.messages m where m.id = s.message_id)), '0');
 select tst.check('holds both ways gone', (select count(*)::text from public.message_holds where message_id in (select id from tst.p_msgs) or sender_id = :P or recipient_id = :P), '0');
 select tst.check('P not in the profiles view', (select count(*)::text from public.profiles where id = :P), '0');
 
@@ -162,6 +165,7 @@ select tst.check('Q''s plane to R still there, with route and both events',
   (select count(*)::text || ' ' || (select count(*) from public.message_routes r where r.message_id = m.id)::text
      || ' ' || (select count(*) from public.flight_events e where e.message_id = m.id)::text
    from public.messages m where sender_id = :Q and recipient_id = :R group by m.id), '1 1 2');
+select tst.check('Q''s plane to R keeps its flight state', (select count(*)::text from public.message_flight_state s join public.messages m on m.id = s.message_id where m.sender_id = :Q and m.recipient_id = :R), '1');
 select tst.check('U''s hello to Q still waiting', (select state from public.message_holds where sender_id = :U and recipient_id = :Q), 'held');
 select tst.check('Q and R still contacts both ways', (select count(*)::text from public.contacts where (user_id = :Q and contact_user_id = :R) or (user_id = :R and contact_user_id = :Q)), '2');
 select tst.check('others still have their home cities', (select count(*)::text from public.user_locations where user_id in (:Q, :R, :S, :T, :U)), '5');
