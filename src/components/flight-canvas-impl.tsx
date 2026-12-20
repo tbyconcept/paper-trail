@@ -14,7 +14,7 @@ import { type FrameInfo, useDerivedValue, useFrameCallback, useSharedValue } fro
 
 import { ThemedText } from '@/components/themed-text';
 import { PaperColors } from '@/constants/theme';
-import { nextShownProgress, type FlightTiming } from '@/lib/flight-progress';
+import { lastShownProgress, nextShownProgress, type FlightTiming } from '@/lib/flight-progress';
 import type { StoryMarker, StoryMarkerType } from '@/lib/flight-story';
 
 import { foldArt } from './plane-folds';
@@ -22,8 +22,13 @@ import { foldArt } from './plane-folds';
 export type FlightCanvasProps = {
   // The server's timing (src/lib/flight-progress.ts). The plane's shown
   // progress never goes down while this canvas is mounted, even when a
-  // refreshed timing would put it a hair behind.
+  // refreshed timing would put it a hair behind (a weather delay read a
+  // little late): the plane pauses until the new timing catches up.
   timing: FlightTiming;
+  // The letter's id: the canvas starts from the highest progress already
+  // shown for it in this app session (lastShownProgress), so reopening
+  // Tracking never draws the plane further back.
+  flightId?: string;
   landed: boolean;
   // What to show at the route's start (sender) and end (recipient), from
   // flightEndpoints() in src/lib/flight-labels.ts. null = that person's
@@ -33,8 +38,9 @@ export type FlightCanvasProps = {
   end: FlightEndpoint | null;
   // The letter's fold (messages.fold): the shape of the plane on the route.
   fold?: string | null;
-  // Story moments the plane has already passed (from get_flight_log). Only
-  // these are marked: nothing ahead of the plane is ever drawn.
+  // Moments the plane has already passed (from get_flight_log): story
+  // moments and real weather. Only these are marked: nothing ahead of the
+  // plane is ever drawn.
   markers: readonly StoryMarker[];
 };
 
@@ -118,6 +124,16 @@ function buildChevronPath(): SkPath {
   return p.build();
 }
 
+function buildDiamondPath(): SkPath {
+  const p = Skia.PathBuilder.Make();
+  p.moveTo(0, -6);
+  p.lineTo(5, 0);
+  p.lineTo(0, 6);
+  p.lineTo(-5, 0);
+  p.close();
+  return p.build();
+}
+
 function buildTreePath(): SkPath {
   const p = Skia.PathBuilder.Make();
   p.moveTo(0, -20);
@@ -182,7 +198,7 @@ function buildGeometry(width: number, height: number): Geometry | null {
   };
 }
 
-export default function FlightCanvasImpl({ timing, landed, start, end, fold, markers }: FlightCanvasProps) {
+export default function FlightCanvasImpl({ timing, flightId, landed, start, end, fold, markers }: FlightCanvasProps) {
   // Size comes from the wrapping View's onLayout, not Skia's
   // useCanvasSize(): that measures once on mount, so it went stale when the
   // in-flow start label below the canvas appeared after the flight view
@@ -212,11 +228,15 @@ export default function FlightCanvasImpl({ timing, landed, start, end, fold, mar
       bird: buildBirdPath(),
       tree: buildTreePath(),
       chevron: buildChevronPath(),
+      diamond: buildDiamondPath(),
     }),
     [],
   );
 
-  const progress = useSharedValue(0);
+  // Starts from the highest progress already shown for this letter
+  // (Tracking records it as the clock runs: shownProgress).
+  const [initialProgress] = useState(() => (flightId ? lastShownProgress(flightId) : 0));
+  const progress = useSharedValue(initialProgress);
   const planeX = useSharedValue(0);
   const planeY = useSharedValue(0);
   const planeAngle = useSharedValue(0);
@@ -496,13 +516,23 @@ function StoryMarkerMark({
   shapes,
 }: {
   marker: MarkerPoint;
-  shapes: { tree: SkPath; chevron: SkPath };
+  shapes: { tree: SkPath; chevron: SkPath; diamond: SkPath };
 }) {
   if (marker.type === 'tree') {
     return <TreeMarker point={marker} treePath={shapes.tree} opacity={MARKER_FILL_OPACITY} />;
   }
   if (marker.type === 'thermal') {
     return <ChevronMarker point={marker} chevronPath={shapes.chevron} opacity={MARKER_FILL_OPACITY} />;
+  }
+  if (marker.type === 'headwind' || marker.type === 'storm') {
+    // Real weather: a diamond (headwind sky, storm ink), ink outline.
+    return (
+      <DiamondMarker
+        point={marker}
+        diamondPath={shapes.diamond}
+        fill={marker.type === 'headwind' ? PaperColors.sky : PaperColors.ink}
+      />
+    );
   }
   const fill =
     marker.type === 'bird' ? PaperColors.ink : marker.type === 'wind' ? PaperColors.sky : PaperColors.rain;
@@ -516,6 +546,22 @@ function StoryMarkerMark({
         style="stroke"
         strokeWidth={MARKER_OUTLINE_WIDTH}
         color={PaperColors.ink}
+      />
+    </Group>
+  );
+}
+
+function DiamondMarker({ point, diamondPath, fill }: { point: Point; diamondPath: SkPath; fill: string }) {
+  const transform = useMemo(() => [{ translateX: point.x }, { translateY: point.y }], [point.x, point.y]);
+  return (
+    <Group transform={transform}>
+      <Path path={diamondPath} color={fill} style="fill" opacity={MARKER_FILL_OPACITY} />
+      <Path
+        path={diamondPath}
+        color={PaperColors.ink}
+        style="stroke"
+        strokeWidth={MARKER_OUTLINE_WIDTH}
+        strokeJoin="round"
       />
     </Group>
   );

@@ -55,8 +55,10 @@
     "test:flight-progress": "node --test src/lib/flight-progress.test.mjs",
     "test:flight-story": "node --test src/lib/flight-story.test.mjs",
     "test:delete-account": "node --test supabase/functions/delete-account/handler.test.mjs",
+    "test:weather-sweep": "node --test supabase/functions/weather-sweep/handler.test.mjs",
     "check:web-compose-paper": "expo export -p web --output-dir dist && node scripts/web-check-compose-paper.js dist",
     "check:web-flight-log": "expo export -p web --output-dir dist && node scripts/web-check-flight-log.js dist",
+    "check:web-weather": "expo export -p web --output-dir dist && expo export -p web --dev --output-dir dist-dev && node scripts/web-check-weather.js dist dist-dev",
     "postinstall": "node ./scripts/copy-canvaskit-wasm.js"
   },
   "private": true

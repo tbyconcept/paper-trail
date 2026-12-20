@@ -70,3 +70,32 @@ export function nextShownProgress(previous: number, timing: FlightTiming, nowMs:
   'worklet';
   return Math.max(previous, progressAt(timing, nowMs));
 }
+
+// The highest progress shown for each letter so far, across every place the
+// plane is drawn in this app session (Tracking's flight card, and any later
+// view of the same letter). A screen opened again after the server re-timed
+// the flight starts from here instead of a hair behind it. Plain JS (not a
+// worklet): read when a canvas mounts, written by Tracking's clock and when
+// a canvas unmounts.
+const lastShown = new Map<string, number>();
+
+export function lastShownProgress(id: string): number {
+  return lastShown.get(id) ?? 0;
+}
+
+export function rememberShownProgress(id: string, progress: number): number {
+  const next = Math.max(lastShown.get(id) ?? 0, Math.min(1, Math.max(0, progress)));
+  lastShown.set(id, next);
+  return next;
+}
+
+// What to show for letter `id` now: the anchor maths, never below what was
+// shown before. Records it.
+export function shownProgress(id: string, timing: FlightTiming, nowMs: number): number {
+  return rememberShownProgress(id, progressAt(timing, nowMs));
+}
+
+// Tests only.
+export function forgetShownProgress(): void {
+  lastShown.clear();
+}
