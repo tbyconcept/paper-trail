@@ -4,8 +4,8 @@ Nothing here is run by Claude. Every step below is yours, on the live
 project. Nothing secret goes in git or in chat.
 
 This file grows with each step 9 PR. PR 1 (`flight-story`) adds the first
-section; PR 3 adds deploying the `weather-sweep` function, its secrets and
-the switch.
+section, PR 2 (`real-weather`) the second; PR 3 adds the schedule,
+deploying the `weather-sweep` function, its secrets and the switch.
 
 ## PR 1: flight story and progress anchor
 
@@ -68,3 +68,99 @@ Old builds keep working. Here is exactly what they see after the push:
 The new app reads `get_flight_log`, so install the new build only after this
 migration is on the project. If it's installed first, Tracking's log shows
 only "Departed" and the map has no markers until the push.
+
+## PR 2: real weather (still OFF)
+
+**Read the migration first:**
+`supabase/migrations/20261222130000_real_weather.sql`. Then:
+
+```bash
+npx supabase db push
+```
+
+**Weather stays OFF after this push.** `public.weather_config.enabled` is
+`false`. While it is off, `weather_claim_due` returns nothing, so nothing is
+ever slowed. Nothing calls the sweep yet either: the schedule is PR 3, and
+the `weather-sweep` Edge Function is in the repo but **not deployed**.
+
+### What it adds
+
+- `weather_config` (one row; server-only). It holds the switch and the
+  numbers:
+  - the cap is 15% of the promised flight, and never more than 24 h;
+  - at most 30% slower per check, and nothing under 5 minutes;
+  - nothing in a flight's final 5 minutes;
+  - checks every promised/8, between 1 h and 6 h;
+  - forecast points rounded to 0.25°.
+- Server-only weather columns on `message_flight_state`: eligibility, the
+  delay added so far, the next check, failures, the claim and the sampled
+  point.
+- Which letters can get real weather: Standard letters on a real route of at
+  least 1 mile with a promised flight of 3 h or more, never sent to
+  yourself, and not dev-scaled. Express, held planes and letters to yourself
+  never can.
+- Functions:
+  - Service-role only: `weather_claim_due`, `weather_apply_batch` and
+    `weather_defer`, which the Edge Function calls.
+  - Nobody can call: the internal helpers, including the shared delay
+    writer `flight_add_delay_internal`.
+  - DEV-ONLY(weather): `dev_apply_weather(message, minutes, condition,
+    severity)` for dev testers, on their own in-flight Standard letters.
+- A real-weather event in the log holds only `{severity, delay_min}`, never
+  a place.
+
+### What it changes for existing letters
+
+Nothing visible. No letter's timing, content, status or log changes. In-flight
+Standard letters that qualify get `weather_eligible = true`, and their first
+check is due at once. That does nothing while weather is off.
+
+### The new build
+
+- It shows real-weather lines ("Strong headwinds, about 45 min slower").
+- It shows a "Real weather" badge on the map and "· slowed by weather" on
+  the arrival line.
+- It never draws the plane further back than it already showed it.
+- In development builds only, dev testers get a "Simulate headwind" button
+  in Tracking. It calls `dev_apply_weather`.
+
+Old builds don't read the flight log (they keep their fixed script), so they
+never show weather lines. While weather is off, nothing is slowed, so old
+builds see no change at all.
+
+`dev_apply_weather` works as soon as this is pushed, even with weather off.
+Use it on letters to yourself, or to someone on the new build: an old build's
+plane jumps backward when its letter is delayed (see PR 1, "Old app builds").
+
+### Trying it before switching it on
+
+As a dev tester on a development build, open one of your own in-flight
+Standard letters (even a short one sent to yourself) and press "Simulate
+headwind". The added delay stays inside the same 15% cap; on a 5-minute
+letter that is about 45 seconds.
+
+### The switch (do NOT run yet: PR 3)
+
+Only once the new build is on every device and PR 3's schedule and function
+are live:
+
+```sql
+update public.weather_config set enabled = true, updated_at = now();
+```
+
+To switch it off again:
+
+```sql
+update public.weather_config set enabled = false, updated_at = now();
+```
+
+### Still to come in PR 3
+
+- Migration 3: the schedule (`pg_cron` + `pg_net`). It reads three Vault
+  secrets: `weather_sweep_url`, `weather_sweep_anon_key` and
+  `weather_sweep_secret`.
+- Deploying `weather-sweep` with JWT verification ON. Its function secret is
+  `WEATHER_SWEEP_SECRET`; `OPEN_METEO_BASE` and `OPEN_METEO_API_KEY` are
+  optional.
+- Creating the Vault secrets (yours; nothing secret in git or chat).
+- The switch above.

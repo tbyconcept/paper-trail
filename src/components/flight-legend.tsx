@@ -22,6 +22,8 @@ const MARKER_SYMBOLS: Record<StoryMarkerType, () => JSX.Element> = {
   wind: () => <View style={[styles.dot, styles.outlined, { backgroundColor: PaperColors.sky }]} />,
   rain: () => <View style={[styles.dot, styles.outlined, { backgroundColor: PaperColors.rain }]} />,
   thermal: () => <View style={styles.chevron} />,
+  headwind: () => <View style={[styles.diamond, { backgroundColor: PaperColors.sky }]} />,
+  storm: () => <View style={[styles.diamond, { backgroundColor: PaperColors.ink }]} />,
 };
 
 const BASE_ITEMS: { key: string; label: string; symbol: () => JSX.Element }[] = [
@@ -148,6 +150,14 @@ const styles = StyleSheet.create({
     borderLeftColor: 'transparent',
     borderRightColor: 'transparent',
     borderBottomColor: PaperColors.pencil,
+  },
+  // Real weather: a square on its corner, ink-outlined like the canvas diamond.
+  diamond: {
+    width: 8,
+    height: 8,
+    borderWidth: 1,
+    borderColor: PaperColors.ink,
+    transform: [{ rotate: '45deg' }],
   },
   // Up-pointing chevron: a square's top+left borders, rotated 45 degrees.
   chevron: {

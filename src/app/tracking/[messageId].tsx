@@ -8,15 +8,18 @@ import { FlightLegend } from '@/components/flight-legend';
 import { MessageContent } from '@/components/message-content';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { Spacing } from '@/constants/theme';
+import { PaperColors, Spacing } from '@/constants/theme';
+import { DEV_WEATHER_DELAY_MIN, devApplyWeather } from '@/lib/dev-tools';
 import { useAuth } from '@/lib/auth-context';
 import { flightEndpoints, flightSummary } from '@/lib/flight-labels';
 import { fetchFlightView, formatDistance, type FlightView } from '@/lib/location';
-import { arrivalMs, flightTiming } from '@/lib/flight-progress';
+import { arrivalMs, flightTiming, shownProgress } from '@/lib/flight-progress';
 import {
   flightLogLine,
   flightLogRefreshMs,
+  hasRealWeather,
   legendTypes,
+  SLOWED_BY_WEATHER,
   storyMarkers,
   type FlightLogRow,
 } from '@/lib/flight-story';
@@ -24,6 +27,7 @@ import { formatArrival } from '@/lib/flight-time';
 import {
   fetchFlightLog,
   fetchMessage,
+  fetchSendOptions,
   landMessage,
   NotYetLandedError,
   type FlightMessage,
@@ -42,6 +46,12 @@ type TrackingView = 'message' | 'flight';
 // only story moments the plane has already passed. While the letter flies,
 // both are re-read every 30 s (5 s for Express) and on focus, so a re-timed
 // flight or a newly reached moment shows up on its own.
+//
+// Real weather (step 9, PR 2): the server may slow a Standard flight. Its
+// log then has a weather line ("Strong headwinds, about 45 min slower"), the
+// card shows a "Real weather" badge and the arrival line says "slowed by
+// weather". The plane is never drawn further back than it was already shown
+// (flight-progress.ts: nextShownProgress in the canvas, shownProgress here).
 export default function TrackingScreen() {
   // Done goes back to whatever opened this screen, the same place the iOS
   // back swipe goes: a person's screen (their plane cards), the Inbox (the
@@ -182,6 +192,12 @@ export default function TrackingScreen() {
     [departedAt, durationMs, anchor, anchorAt],
   );
   const landed = message?.status === 'landed';
+  // Keep the per-letter "highest progress shown" up to date, so a canvas
+  // mounted later (Tracking reopened) starts from there.
+  const messageIdForProgress = message?.id ?? null;
+  useEffect(() => {
+    if (messageIdForProgress && timing && !landed) shownProgress(messageIdForProgress, timing, now);
+  }, [messageIdForProgress, timing, landed, now]);
   // Start = sender, end = recipient; whoever is viewing is "You". The other
   // person's marker/place follow their visibility -- see the PRIVACY note
   // in src/lib/flight-labels.ts.
@@ -194,6 +210,7 @@ export default function TrackingScreen() {
   // privacy offset of up to ±15% to every duration, so an exact countdown
   // would be false precision. See src/lib/flight-time.ts.
   const remainingMs = timing ? arrivalMs(timing) - now : null;
+  const realWeather = hasRealWeather(flightLogRows);
   const timingTags = [
     message?.delivery_mode === 'express' ? 'Express' : null,
     // DEV-ONLY(time-scale): make a sped-up test flight obvious.
@@ -291,12 +308,16 @@ export default function TrackingScreen() {
               <FlightCanvas
                 fold={message.fold}
                 timing={timing}
+                flightId={message.id}
                 landed={landed}
                 start={start}
                 end={end}
                 markers={markers}
               />
               <FlightLegend types={markerTypes} />
+              {/* Over the card's empty top-left corner (the route starts
+                  bottom-left), so it appearing never resizes the map. */}
+              {realWeather ? <RealWeatherBadge /> : null}
             </>
           ) : null}
         </ThemedView>
@@ -305,6 +326,7 @@ export default function TrackingScreen() {
           {[
             summary,
             landed ? 'Landed' : remainingMs !== null ? formatArrival(remainingMs) : null,
+            !landed && realWeather ? SLOWED_BY_WEATHER : null,
           ]
             .filter(Boolean)
             .join(' · ')}
@@ -313,6 +335,9 @@ export default function TrackingScreen() {
           <ThemedText type="small" themeColor="textSecondary">
             {timingTags.join(' · ')}
           </ThemedText>
+        ) : null}
+        {__DEV__ && viewerIsSender && !landed && message.delivery_mode === 'standard' ? (
+          <DevSimulateHeadwind messageId={message.id} onApplied={refreshFlight} />
         ) : null}
 
         <ThemedView style={styles.log}>
@@ -333,6 +358,89 @@ function formatLogTime(at: number, durationMs: number): string {
   const date = new Date(at);
   if (durationMs < 24 * 60 * 60 * 1000) return date.toLocaleTimeString();
   return date.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+
+// The server slowed this flight for real weather.
+function RealWeatherBadge() {
+  return (
+    <ThemedView style={styles.badge} accessible accessibilityLabel="Real weather: this flight was slowed by weather">
+      <ThemedText type="small" style={styles.badgeText}>
+        Real weather
+      </ThemedText>
+    </ThemedView>
+  );
+}
+
+// ============================================================================
+// DEV-ONLY(weather) -- remove with dev_testers.
+// ============================================================================
+// Delays the dev tester's own in-flight Standard letter by
+// DEV_WEATHER_DELAY_MIN minutes of strong headwind (public.dev_apply_weather,
+// within the same cap as real weather), then re-reads the letter and its log.
+// Rendered only behind __DEV__, and only for accounts get_send_options()
+// marks as dev testers.
+function DevSimulateHeadwind({ messageId, onApplied }: { messageId: string; onApplied: () => void }) {
+  const [isDevTester, setIsDevTester] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchSendOptions().then(
+      (options) => {
+        if (!cancelled) setIsDevTester(options.devTimeScaleAvailable);
+      },
+      () => {},
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  if (!isDevTester) return null;
+
+  const simulate = () => {
+    if (busy) return;
+    setBusy(true);
+    setNote(null);
+    devApplyWeather(messageId).then(
+      (addedMs) => {
+        setBusy(false);
+        const added =
+          addedMs < 60_000 ? `${Math.max(1, Math.round(addedMs / 1000))} s` : `${Math.round(addedMs / 60_000)} min`;
+        const capped = addedMs < DEV_WEATHER_DELAY_MIN * 60_000 ? ' (capped at 15% of the flight)' : '';
+        setNote(addedMs > 0 ? `Added ${added}${capped}.` : 'Nothing added: the weather cap is used up.');
+        onApplied();
+      },
+      (err) => {
+        setBusy(false);
+        setNote(err instanceof Error ? err.message : 'Could not simulate weather.');
+      },
+    );
+  };
+
+  return (
+    <ThemedView style={styles.devPanel}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Dev only: simulate a strong headwind, ${DEV_WEATHER_DELAY_MIN} minutes`}
+        accessibilityState={{ busy, disabled: busy }}
+        disabled={busy}
+        onPress={simulate}
+        style={({ pressed }) => [styles.devButton, (pressed || busy) && styles.devButtonPressed]}>
+        <ThemedText type="smallBold">DEV · Simulate headwind</ThemedText>
+      </Pressable>
+      {/* Always there (one line), so a note never resizes the map. */}
+      <ThemedText
+        type="small"
+        themeColor="textSecondary"
+        numberOfLines={1}
+        style={styles.devNote}
+        accessibilityLiveRegion="polite">
+        {note ?? ' '}
+      </ThemedText>
+    </ThemedView>
+  );
 }
 
 function ViewToggleButton({
@@ -389,5 +497,39 @@ const styles = StyleSheet.create({
   log: {
     gap: Spacing.one,
     paddingBottom: Spacing.four,
+  },
+  badge: {
+    position: 'absolute',
+    top: Spacing.two,
+    left: Spacing.two,
+    borderWidth: 1,
+    borderColor: PaperColors.goldText,
+    borderRadius: 999,
+    paddingHorizontal: Spacing.two,
+    paddingVertical: 1,
+  },
+  badgeText: {
+    color: PaperColors.goldText,
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  // DEV-ONLY(weather)
+  devPanel: {
+    gap: Spacing.one,
+  },
+  devButton: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 44,
+    borderRadius: Spacing.two,
+    borderWidth: 2,
+    borderStyle: 'dashed',
+    borderColor: PaperColors.gold,
+  },
+  devButtonPressed: {
+    opacity: 0.6,
+  },
+  devNote: {
+    minHeight: 16,
   },
 });
