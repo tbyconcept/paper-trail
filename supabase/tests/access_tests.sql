@@ -126,6 +126,29 @@ select tst.check('region label falls back to country', tst.run('authenticated', 
 -- send cap and existing send behaviour unchanged
 select tst.check('send cap still enforced (4th send)', tst.run('authenticated', :A, $$select (public.send_message('bbbbbbbb-0000-0000-0000-000000000002', 'typed', 'x')).id::text$$), 'ERROR: SEND_LIMIT_EXCEEDED');
 select tst.check('A can still read its messages (select *)', tst.run('authenticated', :A, $$select count(*)::text from public.messages$$), '3');
+-- 5. Step 9: nobody but the server changes a flight's timing. Clients have no
+-- write grant on messages (and never had a write policy).
+create table tst.m_before as select m.*::text as row from public.messages m where id = current_setting('tst.m_ab')::uuid;
+select tst.check('sender cannot change duration_ms', tst.run('authenticated', :A, format($$update public.messages set duration_ms = 1 where id = %L returning 'x'$$, current_setting('tst.m_ab'))), 'ERROR: permission denied for table messages');
+select tst.check('sender cannot change departed_at', tst.run('authenticated', :A, format($$update public.messages set departed_at = now() - interval '9 days' where id = %L returning 'x'$$, current_setting('tst.m_ab'))), 'ERROR: permission denied for table messages');
+select tst.check('sender cannot change progress_anchor', tst.run('authenticated', :A, format($$update public.messages set progress_anchor = 0.9 where id = %L returning 'x'$$, current_setting('tst.m_ab'))), 'ERROR: permission denied for table messages');
+select tst.check('sender cannot change progress_anchor_at', tst.run('authenticated', :A, format($$update public.messages set progress_anchor_at = now() where id = %L returning 'x'$$, current_setting('tst.m_ab'))), 'ERROR: permission denied for table messages');
+select tst.check('recipient cannot change duration_ms', tst.run('authenticated', :B, format($$update public.messages set duration_ms = 1 where id = %L returning 'x'$$, current_setting('tst.m_ab'))), 'ERROR: permission denied for table messages');
+select tst.check('recipient cannot change departed_at', tst.run('authenticated', :B, format($$update public.messages set departed_at = now() - interval '9 days' where id = %L returning 'x'$$, current_setting('tst.m_ab'))), 'ERROR: permission denied for table messages');
+select tst.check('recipient cannot change the anchor', tst.run('authenticated', :B, format($$update public.messages set progress_anchor = 0.9, progress_anchor_at = now() where id = %L returning 'x'$$, current_setting('tst.m_ab'))), 'ERROR: permission denied for table messages');
+select tst.check('sender cannot delete the letter', tst.run('authenticated', :A, format($$delete from public.messages where id = %L returning 'x'$$, current_setting('tst.m_ab'))), 'ERROR: permission denied for table messages');
+select tst.check('anon cannot change timing', tst.run('anon', null, $$update public.messages set duration_ms = 1 returning 'x'$$), 'ERROR: permission denied for table messages');
+select tst.check('clients cannot insert flight events', tst.run('authenticated', :A, format($$insert into public.flight_events (message_id, event_type) values (%L, 'landed') returning 'x'$$, current_setting('tst.m_ab'))), 'ERROR: permission denied for table flight_events');
+select tst.check('the letter is unchanged, byte for byte', (select (m.*::text = (select row from tst.m_before))::text from public.messages m where id = current_setting('tst.m_ab')::uuid), 'true');
+select tst.check('clients can read the anchor columns', tst.run('authenticated', :A, format($$select concat_ws('/', progress_anchor, coalesce(progress_anchor_at::text, 'null')) from public.messages where id = %L$$, current_setting('tst.m_ab'))), '0/null');
+-- Route coordinates (server-only) come from the two home cities at send time.
+select tst.check('A->B route has both cities'' coordinates', (select (r.origin_lat = a.city_lat and r.origin_lon = a.city_lon and r.destination_lat = b.city_lat and r.destination_lon = b.city_lon)::text from public.message_routes r, public.user_locations a, public.user_locations b where r.message_id = current_setting('tst.m_ab')::uuid and a.user_id = :A and b.user_id = :B), 'true');
+-- geo_initial_bearing_deg (20261217120100), used by step 9's weather.
+select tst.check('bearing: due north', public.geo_initial_bearing_deg(0, 0, 10, 0)::text, '0');
+select tst.check('bearing: due east along the equator', public.geo_initial_bearing_deg(0, 0, 0, 10)::text, '90');
+select tst.check('bearing: due south', public.geo_initial_bearing_deg(10, 0, 0, 0)::text, '180');
+select tst.check('bearing: Toronto -> New York 125 deg (python: 124.9)', round(public.geo_initial_bearing_deg(43.70011, -79.4163, 40.71427, -74.00597))::text, '125');
+select tst.check('clients cannot call geo_initial_bearing_deg', tst.run('authenticated', :A, $$select public.geo_initial_bearing_deg(0,0,1,1)::text$$), 'ERROR: permission denied for function geo_initial_bearing_deg');
 delete from auth.users where id = :D;
 select tst.check('deleting a user cascades their location', (select count(*)::text from public.user_locations where user_id = :D), '0');
 

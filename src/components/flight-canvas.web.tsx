@@ -3,12 +3,7 @@ import { StyleSheet, View } from 'react-native';
 
 import type { FlightCanvasProps } from './flight-canvas-impl';
 
-export type {
-  FlightCanvasProps,
-  FlightEndpoint,
-  FlightEvent,
-  FlightEventType,
-} from './flight-canvas-impl';
+export type { FlightCanvasProps, FlightEndpoint } from './flight-canvas-impl';
 
 // web only: `Skia` (imported at the top of flight-canvas-impl.tsx) is bound
 // to `global.CanvasKit` at module-evaluation time (see node_modules'

@@ -1,4 +1,6 @@
 import type { StrokeDocument } from '@/components/handwriting-canvas';
+import { arrivalMs, flightTiming } from '@/lib/flight-progress';
+import type { FlightLogRow } from '@/lib/flight-story';
 import {
   cosmeticErrorText,
   cosmeticFailureFromMessage,
@@ -39,6 +41,11 @@ export type FlightMessage = {
   // for every real flight.
   dev_time_scale: number | null;
   created_at: string;
+  // Step 9: progress at the flight's last re-timing, and when (null =
+  // departed_at). Only the server sets them; see src/lib/flight-progress.ts.
+  // Old rows read 0 / null, which is the plain departed_at..arrival flight.
+  progress_anchor: number;
+  progress_anchor_at: string | null;
 };
 
 export type DeliveryMode = 'standard' | 'express';
@@ -157,10 +164,30 @@ export async function fetchMessage(messageId: string): Promise<FlightMessage> {
 
 // Re-checked server-side against departed_at + duration_ms before it
 // actually writes landed_at -- see land_message in the same migration.
+// NotYetLandedError: the server's arrival is later than this app thought
+// (its copy of the timing is stale); reload the letter.
+export class NotYetLandedError extends Error {
+  constructor() {
+    super('Not landed yet');
+    this.name = 'NotYetLandedError';
+  }
+}
+
 export async function landMessage(messageId: string): Promise<FlightMessage> {
   const { data, error } = await supabase.rpc('land_message', { p_message_id: messageId });
-  if (error) throw error;
+  if (error) {
+    if (error.message.includes('NOT_YET_LANDED')) throw new NotYetLandedError();
+    throw error;
+  }
   return data as FlightMessage;
+}
+
+// The flight log both people see (public.get_flight_log): departure, the
+// story moments the plane has reached, landing. Oldest first.
+export async function fetchFlightLog(messageId: string): Promise<FlightLogRow[]> {
+  const { data, error } = await supabase.rpc('get_flight_log', { p_message_id: messageId });
+  if (error) throw error;
+  return (data ?? []) as FlightLogRow[];
 }
 
 export type InboxEntry = {
@@ -213,11 +240,11 @@ export async function listInboxMessages(userId: string): Promise<InboxEntry[]> {
 // (or by the sweep), so status can lag behind the clock.
 export function hasLanded(message: FlightMessage, now: number): boolean {
   if (message.status === 'landed') return true;
-  return new Date(message.departed_at).getTime() + message.duration_ms <= now;
+  return arrivalMs(flightTiming(message)) <= now;
 }
 
 export function remainingFlightMs(message: FlightMessage, now: number): number {
-  return new Date(message.departed_at).getTime() + message.duration_ms - now;
+  return arrivalMs(flightTiming(message)) - now;
 }
 
 // The most recent thing that happened to a plane, for ordering people on
