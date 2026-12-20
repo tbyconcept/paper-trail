@@ -30,11 +30,14 @@ for t in "${files[@]}"; do
     if [ -n "$seed_before" ] && [ "$(basename "$m")" = "$seed_before" ]; then
       $P -d "$DB" -f "$seed" >/dev/null 2>"$TMP/err" || { echo "FAILED seed $(basename "$seed")"; cat "$TMP/err"; exit 1; }
     fi
-    # pg_cron itself isn't available locally; stub.sql provides cron.schedule.
-    grep -v 'create extension if not exists pg_cron' "$m" > "$TMP/m.sql"
+    # pg_cron and pg_net aren't available locally; stub.sql provides
+    # cron.schedule / cron.unschedule and net.http_post.
+    grep -v -E 'create extension if not exists (pg_cron|pg_net)' "$m" > "$TMP/m.sql"
     $P -d "$DB" -f "$TMP/m.sql" >/dev/null 2>"$TMP/err" || { echo "FAILED migration $(basename "$m")"; cat "$TMP/err"; exit 1; }
   done
-  out=$($P -d "$DB" -f "$t" -A -F '|' 2>&1)
+  # A test may re-apply a migration or start a second session (see
+  # weather_schedule_tests.sql): it gets the repo, a scratch dir and the DB.
+  out=$(PT_ROOT="$ROOT" PT_TMP="$TMP" PT_DB="$DB" $P -d "$DB" -f "$t" -A -F '|' 2>&1)
   pass=$(echo "$out" | grep -c '|PASS|' || true)
   fail=$(echo "$out" | grep -c '|FAIL|' || true)
   echo "$(basename "$t"): $pass passed, $fail failed"

@@ -107,6 +107,26 @@ test('wrong or missing secret: 401 and nothing touched', async () => {
   }
 });
 
+test('the secret counts only in its own header (not as Bearer, not in the URL or body)', async () => {
+  const db = fakeDb({ rounds: [[claim(1)]] });
+  const fetch = fakeFetch(() => forecast());
+  for (const req of [
+    new Request('https://x.supabase.co/functions/v1/weather-sweep', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${SECRET}` },
+    }),
+    new Request(`https://x.supabase.co/functions/v1/weather-sweep?secret=${SECRET}`, {
+      method: 'POST',
+      body: JSON.stringify({ 'x-weather-sweep-secret': SECRET }),
+    }),
+  ]) {
+    const { status } = await run(db, fetch, req);
+    assert.equal(status, 401);
+  }
+  assert.equal(db.calls.length, 0);
+  assert.equal(fetch.urls.length, 0);
+});
+
 test('no secret configured: 500 not_configured, even with an empty header', async () => {
   const db = fakeDb();
   const { status, body } = await run(

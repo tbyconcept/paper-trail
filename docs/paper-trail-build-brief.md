@@ -46,12 +46,17 @@ Repo: `tbyconcept/paper-trail`. Updated 2026-12-19.
   and **letters sealed until they land** (see Section 3).
 - Tests: 381 SQL checks (`PGHOST=/tmp PGPORT=5499 PGUSER=postgres
   supabase/tests/run.sh`), unit suites via `npm run test:*`.
+- **Step 9 real weather: PR 1, 2 and 3 built** (flight story and progress
+  anchor; real weather; the 15-minute schedule). **Weather is OFF** until
+  Tomo flips the switch, after setting it up with `docs/step9-runbook.md`
+  ("Turn real weather on"). Rules as built: Section 4, "Real weather".
 
 ### Not built yet (in rough order)
 1. **D6 PR 2–5: Compose pickers** (Section 9, "Stationery").
 2. Cubby name-plate color labels (small polish, Section 9).
 3. D7 Shop screens; D8 icon/splash in the one native rebuild.
-4. Step 9 real weather; step 10 push; step 11 purchases + paywall;
+4. ~~Step 9 real weather~~ (built, OFF until switched on); step 10 push;
+   step 11 purchases + paywall;
    step 12 contacts import; step 13 TestFlight.
 
 ### Working rules for Claude Code (these are standing instructions)
@@ -370,6 +375,38 @@ new `flight_events` as conditions change. This is the same kind of
 infrastructure discussed for landing sweeps — one job can reasonably
 cover both concerns once built.
 
+### Real weather (step 9, as built)
+
+Built in PRs 1–3: migrations `20261222120000`, `20261222130000`,
+`20261222140000`, and the `weather-sweep` Edge Function. **OFF until Tomo
+flips the switch** (`weather_config.enabled`; see the runbook). Where this
+differs from the plans above, this is what the app does.
+
+- **Standard only, and server-side only.** The `weather-sweep` Edge Function
+  runs every 15 minutes (pg_cron). It asks Open-Meteo about one point,
+  rounded to 0.25°, ahead of each plane, and only the server changes timing.
+- **Express stays stylized**: its crosswind and rain are story moments that
+  never change timing.
+- **No real weather** for held planes, letters to yourself, dev-scaled
+  flights or flights promised under 3 hours (nor routes under a mile).
+- **Never backward.** A delay re-anchors progress at "now" and stretches
+  only the rest of the flight. The app also never draws the plane behind
+  where it already showed it.
+- **Delay only, capped.** The total is at most min(15% of the promised time,
+  24 h). Each check slows by at most 30% (headwind 1% per mph, rain 5% or
+  10%, thunderstorm 15%). Delays under 5 minutes are ignored, nothing is
+  re-timed in a flight's last 5 minutes, and there are no speed-ups.
+- **Log lines** look like "Strong headwinds, about 45 min slower". Both
+  people see the same lines. Weather text never names places, and the
+  event stores only `{severity, delay_min}`.
+- **Story moments** (trees, birds, updrafts and Express weather) are
+  decoration only. They never change timing, and the map shows only moments
+  the plane has already passed.
+- **Not built:** rain smear on the letter, and weather push notifications
+  (step 10).
+- **DEV-ONLY(weather):** `dev_apply_weather` and the "Simulate headwind"
+  button in Tracking. Remove at step 11.
+
 **On landing** (client detects `progress >= 1` on open, or the scheduled
 server job marks it independently — Standard flights especially need the
 server-side sweep, since no one has the app open for weeks at a time):
@@ -530,6 +567,8 @@ since ported the flight to Skia/Reanimated.
   `can_use_cosmetic` and `get_send_options`); becomes "owns it" via
   `purchases`
 - `DEV-ONLY(onboarding-replay)`: Settings row for the dry-run replay
+- `DEV-ONLY(weather)`: `dev_apply_weather()` and the Tracking "Simulate
+  headwind" button
 - `dev_testers` table itself; Express limited to dev_testers
 
 ### Launch checklist (not yet done)
